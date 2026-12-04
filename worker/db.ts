@@ -166,6 +166,7 @@ function tenancySummary(t: TenancyRow, s: State, today: string) {
     next_increase_on: t.next_increase_on,
     notes: t.notes,
     collectable: ledger.collectable,
+    unpaidMonths: ledger.unpaidMonths,
     owedThroughEnd: ledger.owedThroughEnd,
     currentRent: ledger.currentRent,
     outstanding: ledger.outstanding,
@@ -258,7 +259,20 @@ export async function dashboard(db: D1Database, today: string) {
   return {
     upcoming,
     recent,
-    unitMap: units.map((u) => ({ code: u.code, floor: u.floor, status: u.status, months: u.tenancy?.pendingMonths || 0, name: u.tenancy?.contact_name || null })),
+    // Rent & occupancy grid: from the 1st, a unit turns red as soon as last month's rent is unpaid (not only once it's
+    // overdue on the 10th), and goes green only when every month that has ended is paid in full.
+    unitMap: units.map((u) => {
+      const t = u.tenancy;
+      const owes = (u.status === 'paid' || u.status === 'pending') && t && (t.collectable > 0 || t.outstanding > 0);
+      return {
+        code: u.code,
+        floor: u.floor,
+        status: owes ? 'pending' : u.status === 'pending' ? 'paid' : u.status,
+        months: owes ? Math.max(t.unpaidMonths, t.pendingMonths, 1) : 0,
+        name: t?.contact_name || null,
+      };
+    }),
+    rentMonth: addMonths(monthStart, -1).slice(0, 7),
     today,
     financialYear: { start: fyStart, end: fyEnd },
     collected: { mtd, ytd, testTotal },

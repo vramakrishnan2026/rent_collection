@@ -181,7 +181,7 @@ function unitMapHtml(units) {
     .map(
       (f) => `<div class="urow"><span class="fl" title="${esc(f.name)} floor">${esc(f.name.slice(0, 1))}</span>${f.units
         .map(
-          (u) => `<a href="#/unit/${esc(u.code)}" class="ucell ${u.status}" title="${esc(u.code)} · ${esc(u.name || STATUS[u.status])}${u.status === 'pending' ? ` · ${plural(u.months, 'month')} due` : ''}">${esc(u.code)}${u.status === 'pending' ? `<i>${u.months}</i>` : ''}</a>`
+          (u) => `<a href="#/unit/${esc(u.code)}" class="ucell ${u.status}" title="${esc(u.code)} · ${esc(u.name || STATUS[u.status])}${u.status === 'pending' ? ` · ${plural(u.months, 'month')} unpaid` : ''}">${esc(u.code)}${u.status === 'pending' ? `<i>${u.months}</i>` : ''}</a>`
         )
         .join('')}</div>`
     )
@@ -271,7 +271,7 @@ async function viewHome() {
       <div class="ask-tips">${['Who owes rent?', 'How much did the First floor pay this year?', 'Whose 5% increase is next?', 'Which IDs are missing?'].map((t) => `<button class="fchip" data-ask-tip>${t}</button>`).join('')}</div></div>
     <div class="dash-grid">
       <div class="card"><div class="card-h"><h2>${fyLabel}: due vs collected</h2><div class="legend"><span><i style="background:var(--soft);border:1px dashed var(--muted)"></i>Fell due</span><span><i style="background:var(--green)"></i>Collected</span></div></div>${chart}</div>
-      <div class="card"><div class="card-h"><h2>Occupancy</h2><span class="big">${d.occupied}<small>/${d.rentableUnits}</small></span></div>
+      <div class="card"><div class="card-h"><div><h2>Rent &amp; occupancy</h2><div class="d">Green once ${MONTHS[Number(d.rentMonth.slice(5, 7)) - 1]} rent is paid in full</div></div><span class="big">${d.occupied}<small>/${d.rentableUnits}</small></span></div>
         ${unitMapHtml(d.unitMap)}
         <div class="strip" style="margin-top:.8rem"><span>Monthly rent roll <b>${inr(d.monthlyRentRoll)}</b></span><span>Vacant <b>${d.vacant.length}</b></span></div></div>
     </div>

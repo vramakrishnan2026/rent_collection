@@ -136,6 +136,7 @@ label.f small { font-weight: 500; }
 /* ---------- richer components ---------- */
 .card-h { display: flex; align-items: center; justify-content: space-between; gap: .5rem; margin-bottom: .75rem; }
 .card-h h2 { margin: 0; }
+.card-h .d { font-size: .75rem; color: var(--muted); margin-top: .15rem; }
 .card-h .big { font-size: 1.5rem; font-weight: 800; } .card-h .big small { font-size: .9rem; color: var(--muted); font-weight: 600; }
 .card-h .legend { margin: 0; }
 a.link { font-size: .8rem; font-weight: 700; color: var(--muted); text-decoration: none; }
