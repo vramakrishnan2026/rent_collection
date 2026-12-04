@@ -114,6 +114,7 @@ export interface Ledger {
   outstanding: number;     // overdue rent not paid (< 0 = paid ahead)
   pendingMonths: number;   // overdue months not fully paid
   collectable: number;     // unpaid rent for months that have ended (what a rent link asks for now)
+  unpaidMonths: number;    // months that have ended and aren't fully paid (due or not)
   owedThroughEnd: number;  // unpaid rent for every month up to move-out (for the deposit settlement)
   currentRent: number;     // monthly rent in force today (or at move-out)
   nextDueDate: string | null;
@@ -178,6 +179,7 @@ export function buildLedger(t: TenancyTerms, totalPaid: number, today: string): 
     outstanding: totalDue - totalPaid,
     pendingMonths: periods.filter((p) => p.isDue && p.paid < p.rent).length,
     collectable: periods.filter((p) => p.ended).reduce((s, p) => s + unpaid(p), 0),
+    unpaidMonths: periods.filter((p) => p.ended && p.paid < p.rent).length,
     owedThroughEnd: periods.reduce((s, p) => s + unpaid(p), 0) - Math.max(0, left),
     currentRent: tenancyRate(t, rateDate),
     nextDueDate: next ? next.due : null,

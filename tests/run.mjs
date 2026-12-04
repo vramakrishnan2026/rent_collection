@@ -58,6 +58,8 @@ await test('a month is pending only after the 10th of the next month; oldest pai
   const early = buildLedger({ start_date: '2026-01-10', end_date: null, base_rent: 10000 }, 87333, '2026-11-08');
   assert.equal(early.pendingMonths, 0, 'October is not late until after 10 Nov');
   assert.equal(early.collectable, 10000, 'but October can already be collected');
+  assert.equal(early.unpaidMonths, 1, 'and October counts as unpaid from 1 Nov');
+  assert.equal(buildLedger({ start_date: '2026-01-10', end_date: null, base_rent: 10000 }, 97333, '2026-11-08').unpaidMonths, 0);
 });
 await test('before move-in nothing is due; paying ahead shows as credit', () => {
   const f = buildLedger({ start_date: '2026-12-01', end_date: null, base_rent: 8000 }, 0, '2026-11-12');
@@ -226,6 +228,10 @@ await test('dashboard: collected this month and year, pending, deposits', async 
   assert.equal(body.occupied, 2);
   assert.equal(body.pending[0].unit, 'G1');
   assert.equal(body.pending[0].months, 1);
+  // Rent & occupancy grid: red while any month that has ended is unpaid, green only once it's all paid.
+  const g1 = body.unitMap.find((u) => u.code === 'G1');
+  assert.deepEqual([g1.status, g1.months], ['pending', 1]);
+  assert.equal(body.rentMonth, '2026-10');
 });
 
 // --- Razorpay, with its API faked
