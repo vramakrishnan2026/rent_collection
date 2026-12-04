@@ -1,7 +1,7 @@
 # Handoff: Challaghatta Rent
 
 Everything decided while building this app (Nov 2026), so work can continue without the original chat.
-`README.md` has the feature list and one-time setup; this file has the **why**, the **current state** and **what's open**.
+`README.md` has the feature list and one-time setup; this file has the **why**, the **current state** and **what's open**. `docs/HANDOFF-CHATGPT.md` (4 Dec 2026) is a fuller, self-contained version for handing over to another assistant.
 
 ## What it is
 
@@ -180,6 +180,10 @@ Also mentioned, lower priority:
 - Matching bank credit-alert emails (Cloudflare Email Workers).
 - Nepali voice notes from Anita (Whisper).
 - A monthly summary on the 11th.
+
+## Rent & occupancy grid (built 4 Dec 2026, PR #8)
+
+The owner asked for paid/pending colours on the Home screen. Clarified: reuse the Occupancy grid; from the 1st of the month a unit turns red until last month's rent is paid in full, and stays red while anything is outstanding. Anita's view and the Pending list still go by overdue rent (from the 11th); whether Anita's view should also change is **unanswered**. Details: `docs/HANDOFF-CHATGPT.md` §8.
 
 ## Working on it
 
