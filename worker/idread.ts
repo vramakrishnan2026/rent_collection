@@ -197,7 +197,7 @@ async function run(env: Env, model: string, prompt: string, image: string) {
     image,
     max_tokens: 600,
     temperature: 0,
-  });
+  }));
 }
 
 async function agree(env: Env) {
