@@ -3,6 +3,7 @@ import { ValidationError, overview, recordPayment, str } from './db.ts';
 import { ROOT, accessToken, ensureFolder, uploadFile } from './drive.ts';
 import { bestMatch } from './ids.ts';
 import { getUpi } from './razorpay.ts';
+import { measureDependency } from './telemetry.ts';
 
 // UPI payment screenshots (owner only). The vision model reads amount, date, UTR/reference, payer and payee.
 // The payment is recorded straight away only when everything checks out:
@@ -95,18 +96,18 @@ async function readScreenshot(env: Env, imageBase64: string, today: string): Pro
   if (!env.AI) return null;
   const image = imageBase64.startsWith('data:') ? imageBase64 : `data:image/jpeg;base64,${imageBase64}`;
   try {
-    const reply = await env.AI.run(PRIMARY, {
+    const reply = await measureDependency('workers_ai', 'screenshot_primary', () => env.AI!.run(PRIMARY, {
       messages: [{ role: 'user', content: [{ type: 'text', text: PROMPT }, { type: 'image_url', image_url: { url: image } }] }],
       max_tokens: 300,
       temperature: 0,
-    });
+    }));
     const r = readFromReply(reply, today);
     if (r && (r.amount || r.utr)) return r;
   } catch (e) {
     console.error('Screenshot read failed (primary)', e);
   }
   try {
-    const reply = await env.AI.run(FALLBACK, { messages: [{ role: 'user', content: PROMPT }], image, max_tokens: 300, temperature: 0 });
+    const reply = await measureDependency('workers_ai', 'screenshot_fallback', () => env.AI!.run(FALLBACK, { messages: [{ role: 'user', content: PROMPT }], image, max_tokens: 300, temperature: 0 }));
     return readFromReply(reply, today);
   } catch (e) {
     console.error('Screenshot read failed (fallback)', e);
