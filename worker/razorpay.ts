@@ -1,4 +1,5 @@
 import type { D1Database, Env } from './env';
+import { measureDependency } from './telemetry.ts';
 import { buildLedger, monthLabel } from './rent.ts';
 import { NotFoundError, ValidationError, getSetting, getTenancy, recordRazorpayPayment } from './db.ts';
 
@@ -29,14 +30,15 @@ export function razorpayStatus(env: Env) {
 const isTest = (env: Env) => !env.RAZORPAY_KEY_ID?.startsWith('rzp_live_');
 
 async function rzp(env: Env, path: string, init: RequestInit = {}) {
-  const res = await fetch(API + path, {
+  const operation = path.startsWith('/payment_links') ? 'payment_links' : path.startsWith('/payments/qr_codes') ? 'qr_codes' : path.startsWith('/payments') ? 'payments' : 'other';
+  const res = await measureDependency('razorpay', operation, () => fetch(API + path, {
     ...init,
     headers: {
       Authorization: 'Basic ' + btoa(`${env.RAZORPAY_KEY_ID}:${env.RAZORPAY_KEY_SECRET}`),
       'Content-Type': 'application/json',
       ...(init.headers || {}),
     },
-  });
+  }));
   const data: any = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(data?.error?.description || `Razorpay error ${res.status}`);
   return data;
