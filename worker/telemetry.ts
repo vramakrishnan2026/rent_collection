@@ -10,7 +10,7 @@ export async function measureDependency<T>(
   action: () => Promise<T>,
   logger: DependencyLogger = (entry) => console.log(entry),
 ): Promise<T> {
-  const startedAt = Date.now();
+  const startedAt = performance.now();
   let outcome = "ok";
   let statusCode: number | undefined;
   try {
@@ -28,7 +28,7 @@ export async function measureDependency<T>(
       event: "dependency_timing",
       service,
       operation,
-      duration_ms: Math.max(0, Date.now() - startedAt),
+      duration_ms: Number(Math.max(0, performance.now() - startedAt).toFixed(2)),
       outcome,
       ...(statusCode === undefined ? {} : { status_code: statusCode }),
     }));
