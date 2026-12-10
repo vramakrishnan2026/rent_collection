@@ -1,4 +1,5 @@
 import type { Env } from './env';
+import { measureDependency } from './telemetry.ts';
 
 // "Sign in with Google" for the whole app (same approach as the Finance Tracker).
 // Two lists decide who gets in (both are secrets in Cloudflare):
@@ -306,7 +307,7 @@ const tidyFirstName = (v: unknown) => {
 
 /** Exchanges the Google sign-in code for the user's verified email address. */
 async function identityFromCode(env: Env, origin: string, code: string): Promise<{ email: string; firstName: string | null }> {
-  const res = await fetch('https://oauth2.googleapis.com/token', {
+  const res = await measureDependency('google_auth', 'token_exchange', () => fetch('https://oauth2.googleapis.com/token', {
     method: 'POST',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
     body: new URLSearchParams({
@@ -316,7 +317,7 @@ async function identityFromCode(env: Env, origin: string, code: string): Promise
       redirect_uri: origin + CALLBACK_PATH,
       grant_type: 'authorization_code',
     }),
-  });
+  }));
   const data: any = await res.json().catch(() => ({}));
   if (!res.ok || !data.id_token) throw new Error(data.error_description || data.error || `token error ${res.status}`);
 
