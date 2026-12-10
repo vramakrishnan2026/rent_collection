@@ -1,4 +1,5 @@
 import type { Env } from './env';
+import { measureDependency } from './telemetry.ts';
 import { getPerson, getSetting, setPersonIdFile, setSetting, ValidationError } from './db.ts';
 import { todayIST } from './rent.ts';
 
@@ -33,11 +34,12 @@ export function authUrl(env: Env, origin: string, state: string) {
 }
 
 async function tokenRequest(body: Record<string, string>) {
-  const res = await fetch('https://oauth2.googleapis.com/token', {
+  const operation = body.grant_type === 'refresh_token' ? 'refresh_token' : 'authorization_code';
+  const res = await measureDependency('google_oauth', operation, () => fetch('https://oauth2.googleapis.com/token', {
     method: 'POST',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
     body: new URLSearchParams(body),
-  });
+  }));
   const data: any = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(data.error_description || data.error || `Google token error ${res.status}`);
   return data as { access_token: string; refresh_token?: string };
@@ -80,7 +82,9 @@ export async function accessToken(env: Env) {
 }
 
 async function driveFetch(token: string, url: string, init: RequestInit = {}) {
-  const res = await fetch(url, { ...init, headers: { Authorization: `Bearer ${token}`, ...(init.headers || {}) } });
+  const pathname = new URL(url).pathname;
+  const operation = pathname.includes('/upload/') ? 'upload_file' : init.method === 'POST' ? 'create_folder' : init.method === 'PATCH' ? 'trash_file' : 'list_files';
+  const res = await measureDependency('google_drive', operation, () => fetch(url, { ...init, headers: { Authorization: `Bearer ${token}`, ...(init.headers || {}) } }));
   const data: any = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(data?.error?.message || `Google Drive error ${res.status}`);
   return data;
