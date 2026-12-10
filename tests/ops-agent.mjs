@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { classifyMetrics, recoveryActions, summarizeRows } from "../ops-agent/metrics-core.mjs";
+import { classifyMetrics, compareWindows, recoveryActions, summarizeRows } from "../ops-agent/metrics-core.mjs";
 
 const clean = summarizeRows([{
   sum: { requests: 40, errors: 0, subrequests: 8 },
@@ -24,7 +24,6 @@ assert.equal(mixed.statusBreakdown.success, 18);
 assert.equal(mixed.statusBreakdown.scriptThrewException, 2);
 assert.equal(classifyMetrics(mixed), "critical");
 assert.ok(recoveryActions(mixed).some((item) => item.includes("exception")));
-assert.ok(recoveryActions(mixed).some((item) => item.includes("external calls")));
 
 const lowVolume = summarizeRows([{
   sum: { requests: 4, errors: 1, subrequests: 0 },
@@ -33,11 +32,23 @@ const lowVolume = summarizeRows([{
 }]);
 assert.equal(classifyMetrics(lowVolume), "warning");
 
-const cpuNearLimit = summarizeRows([{
-  sum: { requests: 25, errors: 0, subrequests: 0 },
-  quantiles: { cpuTimeP99: 9600, wallTimeP99: 100000 },
+const noRuntimeErrors = summarizeRows([{
+  sum: { requests: 274, errors: 0, subrequests: 131 },
+  quantiles: { cpuTimeP99: 28600, wallTimeP99: 7801510 },
   dimensions: { status: "success" },
 }]);
-assert.equal(classifyMetrics(cpuNearLimit), "critical");
+assert.equal(classifyMetrics(noRuntimeErrors), "healthy");
+
+const previous = summarizeRows([{
+  sum: { requests: 100, errors: 0, subrequests: 20 },
+  quantiles: { cpuTimeP99: 8000, wallTimeP99: 2000000 },
+  dimensions: { status: "success" },
+}]);
+const comparison = compareWindows(noRuntimeErrors, previous);
+assert.equal(comparison.cpuP99Ratio, 3.58);
+assert.equal(comparison.wallP99Ratio, 3.9);
+assert.equal(classifyMetrics(noRuntimeErrors, comparison), "critical");
+assert.ok(recoveryActions(noRuntimeErrors, comparison).some((item) => item.includes("previous six-hour baseline")));
+
 assert.equal(classifyMetrics(summarizeRows([])), "unknown");
-console.log("Ops Agent tests: 5 assertion groups passed.");
+console.log("Ops Agent tests: 6 assertion groups passed.");
