@@ -36,6 +36,10 @@ jobs:
         if: github.event_name == 'pull_request' || github.event_name == 'push'
         run: npm test
 
+      - name: Install TypeScript for type-check
+        if: github.event_name == 'pull_request' || github.event_name == 'push'
+        run: npm install --no-save --no-package-lock --ignore-scripts typescript@~5.8.2
+
       - name: Type-check Worker and application
         if: github.event_name == 'pull_request' || github.event_name == 'push'
         run: npm run lint
