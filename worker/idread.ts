@@ -1,5 +1,6 @@
 import type { Env } from './env';
 import { getSetting, setSetting } from './db.ts';
+import { measureDependency } from './telemetry.ts';
 
 // Reads Indian ID cards with Cloudflare Workers AI and returns, per card: type, holder's name, address.
 // ID numbers and dates of birth are never kept: the prompts ask the model to leave them out, and
@@ -179,16 +180,16 @@ export function cardsFromLines(text: string): Card[] {
 
 async function run(env: Env, model: string, prompt: string, image: string) {
   if (model === PRIMARY) {
-    return env.AI!.run(model, {
+    return measureDependency('workers_ai', model === PRIMARY ? 'id_read_primary' : 'id_read_fallback', () => env.AI!.run(model, {
       messages: [
         { role: 'system', content: SYSTEM },
         { role: 'user', content: [{ type: 'text', text: prompt }, { type: 'image_url', image_url: { url: image } }] },
       ],
       max_tokens: 600,
       temperature: 0,
-    });
+    }));
   }
-  return env.AI!.run(model, {
+  return measureDependency('workers_ai', model === PRIMARY ? 'id_read_primary' : 'id_read_fallback', () => env.AI!.run(model, {
     messages: [
       { role: 'system', content: SYSTEM },
       { role: 'user', content: prompt },
@@ -201,7 +202,7 @@ async function run(env: Env, model: string, prompt: string, image: string) {
 
 async function agree(env: Env) {
   if (await getSetting(env.DB, LICENCE_KEY)) return;
-  await env.AI!.run(FALLBACK, { prompt: 'agree' }).catch(() => {});
+  await measureDependency('workers_ai', 'id_read_agreement', () => env.AI!.run(FALLBACK, { prompt: 'agree' })).catch(() => {});
   await setSetting(env.DB, LICENCE_KEY, 'yes');
 }
 
@@ -241,7 +242,7 @@ export async function readCards(env: Env, imageBase64: string | null): Promise<C
       if (model === FALLBACK) await agree(env);
       let reply = await run(env, model, PROMPT, image).catch(async (e: any) => {
         if (model === FALLBACK && /agree|licen[cs]e/i.test(String(e?.message || e))) {
-          await env.AI!.run(FALLBACK, { prompt: 'agree' });
+          await measureDependency('workers_ai', 'id_read_agreement', () => env.AI!.run(FALLBACK, { prompt: 'agree' }));
           return run(env, model, PROMPT, image);
         }
         throw e;
