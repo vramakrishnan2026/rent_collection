@@ -1,6 +1,7 @@
 import type { Env } from './env';
 import { ValidationError, dashboard, overview, str } from './db.ts';
 import { buildLedger, financialYear, monthLabel } from './rent.ts';
+import { measureDependency } from './telemetry.ts';
 
 // "Ask your data" (owner only). The app works out every figure itself, using the same rules as the
 // screens, and hands the model a compact, read-only summary. The model only finds and phrases the
@@ -110,7 +111,7 @@ export async function ask(env: Env, body: any, today: string) {
   const messages = [{ role: 'system', content: SYSTEM(await snapshot(env, today)) }, ...history, { role: 'user', content: question }];
   for (const model of [MODEL, FALLBACK]) {
     try {
-      const reply = await env.AI.run(model, { messages, max_tokens: 600, temperature: 0.1 });
+      const reply = await measureDependency('workers_ai', model === MODEL ? 'ask_primary' : 'ask_fallback', () => env.AI!.run(model, { messages, max_tokens: 600, temperature: 0.1 }));
       const text = typeof reply === 'string' ? reply : reply?.response ?? reply?.result?.response;
       if (typeof text === 'string' && text.trim()) return { answer: notice + text.trim(), readOnly: true };
     } catch (e) {
