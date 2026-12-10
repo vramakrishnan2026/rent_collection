@@ -47,8 +47,15 @@ const previous = summarizeRows([{
 const comparison = compareWindows(noRuntimeErrors, previous);
 assert.equal(comparison.cpuP99Ratio, 3.58);
 assert.equal(comparison.wallP99Ratio, 3.9);
-assert.equal(classifyMetrics(noRuntimeErrors, comparison), "critical");
+assert.equal(classifyMetrics(noRuntimeErrors, comparison), "warning");
 assert.ok(recoveryActions(noRuntimeErrors, comparison).some((item) => item.includes("previous six-hour baseline")));
+
+const severe = summarizeRows([{
+  sum: { requests: 25, errors: 0, subrequests: 0 },
+  quantiles: { cpuTimeP99: 125000, wallTimeP99: 25000000 },
+  dimensions: { status: "success" },
+}]);
+assert.equal(classifyMetrics(severe), "critical");
 
 assert.equal(classifyMetrics(summarizeRows([])), "unknown");
 console.log("Ops Agent tests: 6 assertion groups passed.");
