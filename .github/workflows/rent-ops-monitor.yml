@@ -36,6 +36,10 @@ jobs:
         if: github.event_name == 'pull_request' || github.event_name == 'push'
         run: npm test
 
+      - name: Type-check Worker and application
+        if: github.event_name == 'pull_request' || github.event_name == 'push'
+        run: npm run lint
+
       - name: Run public application smoke checks
         id: monitor
         continue-on-error: true
