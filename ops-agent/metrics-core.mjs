@@ -50,9 +50,7 @@ export function classifyMetrics(m, comparison = {}) {
     m.errors >= 3 ||
     (m.requests >= 20 && rate >= 5) ||
     (cpu !== null && cpu >= 100) ||
-    (wall !== null && wall >= 20000) ||
-    (cpuRatio !== null && cpuRatio >= 3 && cpu !== null && cpu >= 20) ||
-    (wallRatio !== null && wallRatio >= 3 && wall !== null && wall >= 8000)
+    (wall !== null && wall >= 20000)
   ) return "critical";
 
   if (
