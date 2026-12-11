@@ -23,7 +23,6 @@ jobs:
     timeout-minutes: 15
     env:
       APP_URL: https://rent-collection.kvinay14.workers.dev
-      RENT_OPS_VISITOR_PIN: ${{ secrets.RENT_OPS_VISITOR_PIN }}
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
       CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
     steps:
@@ -40,28 +39,6 @@ jobs:
         continue-on-error: true
         run: node ops-agent/monitor.mjs
 
-      - name: Validate browser monitor syntax
-        run: node --check ops-agent/browser-monitor.mjs
-
-      - name: Install browser test dependency
-        if: ${{ env.RENT_OPS_VISITOR_PIN != '' }}
-        run: |
-          npm install --no-save --package-lock=false playwright
-          npx playwright install --with-deps chromium
-
-      - name: Run authenticated read-only browser journey
-        id: browser
-        if: ${{ env.RENT_OPS_VISITOR_PIN != '' }}
-        continue-on-error: true
-        run: node ops-agent/browser-monitor.mjs
-
-      - name: Explain pending visitor PIN setup
-        if: ${{ env.RENT_OPS_VISITOR_PIN == '' }}
-        run: |
-          echo '### Authenticated browser journey is awaiting one secret' >> "$GITHUB_STEP_SUMMARY"
-          echo 'The public checks ran. Add the repository Actions secret RENT_OPS_VISITOR_PIN (the eight-digit, view-only PIN created in Rent Collection Settings) to enable real-user navigation and performance checks.' >> "$GITHUB_STEP_SUMMARY"
-          echo 'The PIN value is never printed in logs.' >> "$GITHUB_STEP_SUMMARY"
-
       - name: Check Cloudflare Worker metadata access
         id: cloudflare
         if: ${{ env.CLOUDFLARE_API_TOKEN != '' && env.CLOUDFLARE_ACCOUNT_ID != '' }}
@@ -69,7 +46,7 @@ jobs:
         run: node ops-agent/cloudflare-check.mjs
 
       - name: Record or update the Ops Agent incident
-        if: always() && (steps.public.outcome == 'failure' || steps.browser.outcome == 'failure' || steps.cloudflare.outcome == 'failure')
+        if: always() && (steps.public.outcome == 'failure' || steps.cloudflare.outcome == 'failure')
         uses: actions/github-script@v7
         with:
           script: |
@@ -77,7 +54,6 @@ jobs:
             const runUrl = context.serverUrl + '/' + context.repo.owner + '/' + context.repo.repo + '/actions/runs/' + context.runId;
             const failures = [
               ['Public sign-in checks', '${{ steps.public.outcome }}'],
-              ['Authenticated browser journey', '${{ steps.browser.outcome }}'],
               ['Cloudflare Worker metadata', '${{ steps.cloudflare.outcome }}']
             ].filter((item) => item[1] === 'failure').map((item) => item[0]);
             const body = [
@@ -88,7 +64,7 @@ jobs:
               '- Commit: ' + context.sha,
               '- Workflow run: ' + runUrl,
               '',
-              'The browser journey uses the dedicated view-only visitor PIN. It only reads app screens and APIs; it does not create, edit, delete, send, export, or change tenant/payment data. Review the workflow summary and logs for timings and the failing check.'
+              'These checks only read: they change nothing in the app. Review the workflow log for the failing check.'
             ].join('\n');
             const owner = context.repo.owner;
             const repo = context.repo.repo;
@@ -103,7 +79,7 @@ jobs:
             }
 
       - name: Close incident after recovery
-        if: always() && steps.public.outcome == 'success' && steps.browser.outcome != 'failure' && steps.cloudflare.outcome != 'failure'
+        if: always() && steps.public.outcome == 'success' && steps.cloudflare.outcome != 'failure'
         uses: actions/github-script@v7
         with:
           script: |
@@ -122,7 +98,7 @@ jobs:
             }
 
       - name: Fail workflow if a configured check failed
-        if: steps.public.outcome == 'failure' || steps.browser.outcome == 'failure' || steps.cloudflare.outcome == 'failure'
+        if: steps.public.outcome == 'failure' || steps.cloudflare.outcome == 'failure'
         run: |
           echo 'Rent Collection production monitoring failed. Review the workflow summary and Ops Agent incident.'
           exit 1

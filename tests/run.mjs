@@ -1,6 +1,6 @@
 // Run: npm test   (Node 22+, no packages needed)
 import assert from 'node:assert/strict';
-import { makeD1 } from './d1.mjs';
+import { makeD1, trips } from './d1.mjs';
 import { addMonths, buildLedger, financialYear, increaseDate, monthPeriods, rateOn } from '../worker/rent.ts';
 import { makeSession } from '../worker/auth.ts';
 import { signatureFor } from '../worker/razorpay.ts';
@@ -1118,6 +1118,32 @@ await test('the demo copy is gone: no demo sign-in page, routes or leftovers', a
   assert.equal((await call('/api/demo/on', { method: 'POST', body: { pin: '1234' } })).status, 404);
   assert.equal((await call('/api/settings')).body.demo, undefined);
   assert.equal(rows("SELECT COUNT(*) AS n FROM settings WHERE key IN ('demo_access', 'database_marker')")[0].n, 0);
+});
+
+// --- Speed: the screens make as few trips to the database as possible (it can be far from the phone)
+console.log('Speed');
+await test('Home is one request and one trip to the database, with the Send-links bar and Razorpay mode', async () => {
+  const before = trips.n;
+  const res = await worker.fetch(new Request(BASE + '/api/dashboard', { headers: { Cookie: owner } }), env);
+  assert.equal(trips.n - before, 1);
+  assert.match(res.headers.get('Server-Timing') || '', /^app;dur=\d+/);
+  const d = await res.json();
+  assert.equal(d.units, undefined, 'the internal unit list is not sent');
+  const q = (await call('/api/collect')).body;
+  assert.deepEqual(d.collect, { toSend: q.toSend, forMonth: q.forMonth });
+  assert.equal(d.razorpay.mode, 'test');
+  assert.ok(Array.isArray(d.idsWaiting));
+});
+await test('a unit page waits for one trip to the database (two asked at the same time), with only this tenancy’s payments and its last 5 links', async () => {
+  const units = (await call('/api/units')).body.units;
+  const u = units.find((x) => x.tenancy && x.status !== 'free');
+  const before = trips.n;
+  const d = (await call('/api/units/' + u.code)).body;
+  assert.equal(trips.n - before, 2); // the unit's data and its waiting ID photos, asked together
+  assert.equal(d.unit.code, u.code);
+  assert.ok(d.current.payments.every((p) => p.tenancy_id === d.current.id));
+  assert.ok(d.current.links.length <= 5 && d.current.links.every((l) => l.tenancy_id === d.current.id));
+  assert.equal((await call('/api/units/NOPE')).status, 404);
 });
 
 globalThis.fetch = realFetch;

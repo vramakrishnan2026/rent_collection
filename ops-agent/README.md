@@ -1,58 +1,17 @@
-# Rent Collection Project Operations Agent
+# Rent Collection operations checks
 
-The Operations Agent checks the deployed application as a user would, not just whether the Worker responds.
+GitHub Actions runs these after every push to `main` and when started by hand (Actions › Rent Collection Ops Monitor › Run workflow). They only read; they never change the app, its data or Cloudflare.
 
-## What runs
+- `monitor.mjs`: the sign-in page loads, and someone not signed in is sent to it. Brief failures are retried.
+- `cloudflare-check.mjs`: the Cloudflare token can read the Worker's settings (only when `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` are set).
 
-Triggered by production-relevant events:
-- A push to main
-- A successful GitHub deployment-status event
-- A manual workflow_dispatch
+If a check fails, one GitHub issue "[Ops Agent] Rent Collection production journey failed" is opened (or commented on), and closed when the checks pass again. `public/ops-dashboard.html` (owner sign-in) shows the run history.
 
-There is intentionally no polling schedule. This matches event-based monitoring.
+## Removed: the signed-in browser check (11 Dec 2026)
 
-### Public checks (no app secret required)
+A Playwright check that signed in with the visitor PIN and opened each screen was removed. It needed **PIN sign-in left on permanently**, which was only ever meant for Razorpay's KYC check (to be turned off after approval). It also gave GitHub's servers a view of real tenants, and broke every 14 days when the visitor PIN expired. It also couldn't see the actual problem: screens slow or stuck on "Loading" **on the owner's phone**.
 
-- /auth/login responds with the expected sign-in page.
-- An unauthenticated request to / redirects to /auth/login.
-- Transient public endpoint failures are retried before an incident is opened.
+## Finding slow screens instead
 
-### Authenticated browser journey (requires one repository secret)
-
-When RENT_OPS_VISITOR_PIN is configured, Playwright opens a real Chromium browser and signs in using the app's dedicated view-only visitor PIN. It then:
-- Loads the dashboard and verifies the session reports viewOnly: true.
-- Visits Units, opens a unit detail, visits Payments, Send rent links, and Settings.
-- Measures first dashboard readiness and each screen transition.
-- Records API HTTP errors and uncaught browser exceptions.
-- Writes a concise timing table to the GitHub Actions run summary.
-
-Default performance budgets:
-- First dashboard after sign-in: 10 seconds.
-- Each in-app screen transition: 6 seconds.
-
-Override with MAX_APP_READY_MS and MAX_ROUTE_MS if the baseline evidence justifies different budgets.
-
-If the secret is absent, public checks still run and the workflow summary explicitly marks the authenticated journey as pending. It does not silently claim that the full journey passed.
-
-## One-time secret setup
-
-1. In the Rent Collection app, sign in as the owner and open More → Settings → PIN sign-in (view only).
-2. Turn on PIN sign-in using the owner's existing app PIN. The app generates a separate eight-digit visitor PIN. Do not use or share the owner PIN.
-3. In GitHub, open this repository → Settings → Secrets and variables → Actions → New repository secret.
-4. Set the name to RENT_OPS_VISITOR_PIN and the value to the generated eight-digit visitor PIN.
-5. Do not put the PIN in source code, an issue, a commit, or chat.
-
-The visitor PIN is sensitive: it exposes real tenant names, phone numbers and payment screens. The app enforces view-only access on the server; the monitor only performs GET requests after sign-in. The PIN is not printed in logs. Rotate or turn it off in the app if it is exposed. If rotated, update the GitHub secret too.
-
-## Controlled autonomy and remediation
-
-The monitor retries transient read failures, records a single open GitHub incident, comments on repeated failures, and closes the incident after recovery. It does not automatically change production data, deploy code, merge pull requests, or alter Cloudflare configuration. A corrective code change should be prepared on a branch and reviewed before deployment.
-
-## Files
-
-- ops-agent/monitor.mjs: public availability and redirect checks.
-- ops-agent/browser-monitor.mjs: authenticated Playwright journey and performance measurements.
-- ops-agent/cloudflare-check.mjs: optional Worker metadata/token check, enabled only when its Cloudflare token and account ID are configured.
-- .github/workflows/rent-ops-monitor.yml: event-driven orchestration and incident handling.
-
-The authenticated browser run is read-only and does not invoke tenant/payment mutations, Google Drive, Razorpay actions, or the app's export flow.
+- **On the phone:** Settings › *Loading times on this phone* lists the last screens with the total time, split into the server's part and the connection's part (from the `Server-Timing` header every API answer carries). A big total with a small server part means the phone's connection.
+- **On the server:** Cloudflare › Workers › rent-collection › Logs (observability is on in `wrangler.jsonc`) shows each request's duration.

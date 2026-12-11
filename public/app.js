@@ -69,12 +69,59 @@ function toast(text, ms = 2600) {
   toast.t = setTimeout(() => $toast.classList.remove('show'), ms);
 }
 
+// ---------- loading times (kept on this phone only: which screen, how long; no tenant data) ----------
+
+const SPEED_KEY = 'speedLog';
+function logSpeed(entry) {
+  try {
+    const list = JSON.parse(localStorage.getItem(SPEED_KEY) || '[]');
+    list.unshift({ at: new Date().toISOString(), ...entry });
+    localStorage.setItem(SPEED_KEY, JSON.stringify(list.slice(0, 60)));
+  } catch {}
+}
+const speedLog = () => {
+  try {
+    return JSON.parse(localStorage.getItem(SPEED_KEY) || '[]');
+  } catch {
+    return [];
+  }
+};
+// "/api/units/G1" and "/api/units/F3" are the same screen.
+const screenOf = (path) => path.split('?')[0].replace(/^\/api\//, '').replace(/^(units|tenancies|links|people|payments|id-uploads|devices)\/[^/]+/, '$1/…');
+
+/**
+ * Every call to the server. Reading has a time limit and is tried once more by itself, so a screen
+ * never sits on "Loading" for ever when the phone's connection stalls. Changes are never retried.
+ */
 async function api(path, { method = 'GET', body, form } = {}) {
-  const res = await fetch(path, {
-    method,
-    headers: body ? { 'Content-Type': 'application/json' } : {},
-    body: form || (body ? JSON.stringify(body) : undefined),
-  });
+  const reading = method === 'GET';
+  const limit = reading ? 15000 : 60000; // creating a link or reading an ID can take longer
+  let res;
+  for (let attempt = 1; ; attempt++) {
+    const started = performance.now();
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), limit);
+    try {
+      res = await fetch(path, {
+        method,
+        headers: body ? { 'Content-Type': 'application/json' } : {},
+        body: form || (body ? JSON.stringify(body) : undefined),
+        signal: ctrl.signal,
+      });
+      const ms = Math.round(performance.now() - started);
+      const server = Number((res.headers.get('Server-Timing') || '').match(/dur=([\d.]+)/)?.[1]);
+      logSpeed({ screen: screenOf(path), method, ms, server: Number.isFinite(server) ? Math.round(server) : null, status: res.status, attempt });
+      break;
+    } catch (e) {
+      const ms = Math.round(performance.now() - started);
+      const timedOut = e.name === 'AbortError';
+      logSpeed({ screen: screenOf(path), method, ms, server: null, status: timedOut ? 'timeout' : 'no connection', attempt });
+      if (reading && attempt < 2) continue;
+      throw new Error(timedOut ? 'This is taking too long. Check the internet and tap Try again.' : 'No internet connection. Tap Try again.');
+    } finally {
+      clearTimeout(timer);
+    }
+  }
   if (res.status === 401) {
     location.href = '/auth/login?next=' + encodeURIComponent(location.pathname + location.hash);
     throw new Error('Please sign in');
@@ -192,7 +239,9 @@ function unitMapHtml(units) {
 // ---------- owner: dashboard ----------
 
 async function viewHome() {
-  const [d, s, q] = await Promise.all([api('/api/dashboard'), api('/api/settings'), api('/api/collect').catch(() => null)]);
+  const d = await api('/api/dashboard');
+  const s = { razorpay: d.razorpay };
+  const q = d.collect;
   const fyLabel = `FY ${d.financialYear.start.slice(0, 4)}–${d.financialYear.end.slice(2, 4)}`;
   const max = Math.max(1, ...d.months.map((m) => Math.max(m.due, m.collected)));
   const fyDue = d.months.reduce((a, m) => a + m.due, 0);
@@ -1271,6 +1320,22 @@ PIN: ${esc(p.pin.slice(0, 4))} ${esc(p.pin.slice(4))}</div>
     <p class="note">Anyone with this PIN can see tenant names, phone numbers and payments (view only). Turn it off as soon as the check is done. This is not your own PIN for locked actions.</p>`;
 }
 
+/** The last loads on this phone: total time, and how much of it was the server (the rest is the connection). */
+function speedHtml() {
+  const list = speedLog().filter((e) => e.method === 'GET');
+  if (!list.length) return '<p class="note" style="margin-top:0">Nothing yet. Each screen you open is timed here.</p>';
+  const slow = list.filter((e) => typeof e.status !== 'number' || e.ms > 3000).length;
+  const row = (e) => {
+    const failed = typeof e.status !== 'number';
+    const net = e.server != null ? Math.max(0, e.ms - e.server) : null;
+    const split = e.server != null ? ` · server ${(e.server / 1000).toFixed(1)}s, connection ${(net / 1000).toFixed(1)}s` : '';
+    return `<div class="row"><span>${esc(e.screen)}<br><small style="color:#64748B">${esc(ago(e.at))} ${new Date(e.at).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}${esc(split)}</small></span>
+      <b style="${failed || e.ms > 3000 ? 'color:var(--red)' : ''}">${failed ? esc(e.status) : (e.ms / 1000).toFixed(1) + 's'}</b></div>`;
+  };
+  return `<p class="note" style="margin-top:0">The last ${list.length} screens loaded on this phone${slow ? `; <b>${slow} slow or failed</b>` : ''}. If the server part is small and the total is big, the delay is the phone's connection.</p>
+    <div class="list">${list.slice(0, 15).map(row).join('')}</div>`;
+}
+
 async function viewMenu() {
   const s = await api('/api/settings');
   const rz = s.razorpay;
@@ -1297,6 +1362,7 @@ async function viewMenu() {
       <p class="note" style="margin-top:0">${GUARD}’s phone signs in with a one-time code, no Gmail needed. It sees only rent status and Add ID.</p>
       <div class="list" data-devices><p class="note">Loading…</p></div>
       <a class="btn small" href="#/security" style="margin-top:.6rem">Open ${GUARD}’s screen</a></div>
+    <div class="card"><h2>Loading times on this phone</h2>${speedHtml()}</div>
     <div class="card"><h2>Data</h2><button class="btn small" data-export>🔒 Download backup</button></div>
     <a class="btn block" href="/auth/logout">Sign out</a>`,
     'menu'
@@ -1730,10 +1796,14 @@ document.addEventListener('click', (e) => {
   if (send) sendLink(send.dataset.send);
 });
 
+let renderSeq = 0;
 async function render() {
   unitWatch = null; // leaving the page stops its refresh; viewUnit starts it again
   closeSheet();
   const [route, arg] = location.hash.replace(/^#\/?/, '').split('/');
+  // Tapping a tab shows at once that something is happening (after a moment, so fast screens don't flicker).
+  const seq = ++renderSeq;
+  const shown = setTimeout(() => seq === renderSeq && document.body.classList.add('loading-screen'), 250);
   try {
     if (route === 'ids') return await viewIds();
     if (me.role !== 'owner') return await viewSecurity();
@@ -1745,18 +1815,26 @@ async function render() {
     if (route === 'security') return await viewSecurity();
     return await viewHome();
   } catch (e) {
-    $app.innerHTML = `<main class="wrap"><div class="err" style="margin-top:2rem">${esc(e.message)}</div><a class="btn" href="#/home">Home</a></main>`;
+    if (seq !== renderSeq) return; // a newer tap has taken over
+    $app.innerHTML = `<main class="wrap"><div class="err" style="margin-top:2rem">${esc(e.message)}</div><button class="btn primary" data-retry>Try again</button> <a class="btn" href="#/home">Home</a></main>`;
+    $app.querySelector('[data-retry]').addEventListener('click', render);
   } finally {
+    clearTimeout(shown);
+    if (seq === renderSeq) document.body.classList.remove('loading-screen');
     window.scrollTo(0, 0);
   }
 }
 
 window.addEventListener('hashchange', render);
-(async () => {
+async function boot() {
   try {
     me = await api('/api/me');
   } catch (e) {
-    $app.innerHTML = `<main class="wrap"><div class="err" style="margin-top:2rem">${esc(e.message)}</div></main>`;
+    $app.innerHTML = `<main class="wrap"><div class="err" style="margin-top:2rem">${esc(e.message)}</div><button class="btn primary" data-retry>Try again</button></main>`;
+    $app.querySelector('[data-retry]').addEventListener('click', () => {
+      $app.innerHTML = '<p class="loading">Loading…</p>';
+      boot();
+    });
     return;
   }
   if (!lang) lang = me.role === 'owner' ? 'en' : 'ne';
@@ -1765,4 +1843,5 @@ window.addEventListener('hashchange', render);
   await render();
   // Keep the guard's screen fresh if it stays open.
   if (me.role !== 'owner') setInterval(() => !$sheet.innerHTML && viewSecurity(), 5 * 60 * 1000);
-})();
+}
+boot();

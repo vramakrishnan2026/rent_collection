@@ -1,4 +1,4 @@
-import type { D1Database } from './env';
+import type { D1Database, D1PreparedStatement, D1Result } from './env';
 import { addMonths, buildLedger, financialYear, isValidDate, monthPeriods, monthLabel, type Ledger } from './rent.ts';
 
 export class ValidationError extends Error {}
@@ -116,13 +116,18 @@ interface State {
   lastSent: Map<string, string>;
 }
 
-async function loadState(db: D1Database): Promise<State> {
-  const [units, tenancies, sums, people, sent] = await db.batch([
+/**
+ * Everything the rent rules need, in one trip to the database. `extra` statements ride along in the
+ * same trip (the database can be far from the phone, so each trip costs time); their results come back as `more`.
+ */
+async function loadStateWith(db: D1Database, extra: D1PreparedStatement[]): Promise<{ state: State; more: D1Result[] }> {
+  const [units, tenancies, sums, people, sent, ...more] = await db.batch([
     db.prepare('SELECT code, floor, sort, rent_free, note FROM units ORDER BY sort, code'),
     db.prepare('SELECT * FROM tenancies ORDER BY start_date'),
     db.prepare('SELECT tenancy_id, SUM(amount) AS paid FROM payments GROUP BY tenancy_id'),
     db.prepare('SELECT * FROM people ORDER BY created_at'),
     db.prepare("SELECT tenancy_id, MAX(sent_at) AS sent_at FROM payment_links WHERE sent_at IS NOT NULL GROUP BY tenancy_id"),
+    ...extra,
   ]);
   const paidBy = new Map<string, number>();
   for (const r of sums.results as any[]) paidBy.set(r.tenancy_id, Number(r.paid) || 0);
@@ -133,13 +138,18 @@ async function loadState(db: D1Database): Promise<State> {
   }
   const lastSent = new Map<string, string>();
   for (const r of sent.results as any[]) lastSent.set(r.tenancy_id, r.sent_at);
-  return {
+  const state = {
     units: units.results as unknown as UnitRow[],
     tenancies: tenancies.results as unknown as TenancyRow[],
     paidBy,
     people: peopleBy,
     lastSent,
   };
+  return { state, more };
+}
+
+async function loadState(db: D1Database): Promise<State> {
+  return (await loadStateWith(db, [])).state;
 }
 
 const isOpen = (t: TenancyRow, today: string) => !t.end_date || t.end_date > today;
@@ -190,7 +200,10 @@ function unitStatus(u: UnitRow, t: ReturnType<typeof tenancySummary> | null, tod
 
 /** Every unit with its current tenancy, plus former tenants who still owe money. */
 export async function overview(db: D1Database, today: string) {
-  const s = await loadState(db);
+  return overviewOf(await loadState(db), today);
+}
+
+function overviewOf(s: State, today: string) {
   const units = s.units.map((u) => {
     const open = s.tenancies.filter((t) => t.unit_code === u.code && isOpen(t, today));
     const t = open.length ? tenancySummary(open[open.length - 1], s, today) : null;
@@ -206,13 +219,21 @@ export async function overview(db: D1Database, today: string) {
 // ---------- dashboard ----------
 
 export async function dashboard(db: D1Database, today: string) {
-  const { units, former, state } = await overview(db, today);
   const monthStart = today.slice(0, 8) + '01';
   const [fyStart, fyEnd] = financialYear(today);
-
-  const pays = (
-    await db.prepare('SELECT amount, paid_on, test FROM payments WHERE paid_on >= ? AND paid_on <= ?').bind(fyStart, fyEnd).all<{ amount: number; paid_on: string; test: number }>()
-  ).results;
+  // One trip to the database for the whole Home screen.
+  const { state, more } = await loadStateWith(db, [
+    db.prepare('SELECT amount, paid_on, test FROM payments WHERE paid_on >= ? AND paid_on <= ?').bind(fyStart, fyEnd),
+    db.prepare(
+      `SELECT p.amount, p.paid_on, p.method, p.test, t.unit_code, t.contact_name FROM payments p JOIN tenancies t ON t.id = p.tenancy_id
+       ORDER BY p.paid_on DESC, p.created_at DESC LIMIT 8`
+    ),
+    db.prepare("SELECT unit_code AS unit, COUNT(*) AS n FROM id_uploads WHERE status = 'new' GROUP BY unit_code ORDER BY unit_code"),
+  ]);
+  const { units, former } = overviewOf(state, today);
+  const pays = more[0].results as { amount: number; paid_on: string; test: number }[];
+  const recent = more[1].results;
+  const idsWaiting = more[2].results as { unit: string; n: number }[];
 
   const mtd = pays.filter((p) => p.paid_on >= monthStart && p.paid_on <= today).reduce((a, p) => a + p.amount, 0);
   const ytd = pays.filter((p) => p.paid_on <= today).reduce((a, p) => a + p.amount, 0);
@@ -248,15 +269,9 @@ export async function dashboard(db: D1Database, today: string) {
     .filter((u) => u.tenancy && !u.rent_free && u.tenancy.nextDueDate && u.tenancy.nextDueDate <= weekAhead)
     .map((u) => ({ unit: u.code, name: u.tenancy!.contact_name, date: u.tenancy!.nextDueDate!, amount: u.tenancy!.nextRent || 0, tenancyId: u.tenancy!.id }))
     .sort((a, b) => a.date.localeCompare(b.date));
-  const recent = (
-    await db
-      .prepare(
-        `SELECT p.amount, p.paid_on, p.method, p.test, t.unit_code, t.contact_name FROM payments p JOIN tenancies t ON t.id = p.tenancy_id
-         ORDER BY p.paid_on DESC, p.created_at DESC LIMIT 8`
-      )
-      .all()
-  ).results;
   return {
+    units, // for the "Send rent links" bar (not sent to the phone)
+    idsWaiting,
     upcoming,
     recent,
     // Rent & occupancy grid: from the 1st, a unit turns red as soon as last month's rent is unpaid (not only once it's
@@ -347,19 +362,22 @@ export async function updateUnit(db: D1Database, code: string, body: any, rentFr
 }
 
 export async function unitDetail(db: D1Database, code: string, today: string) {
-  const unit = await db.prepare('SELECT * FROM units WHERE code = ?').bind(code).first<UnitRow>();
+  // One trip to the database: the unit, the rent state, and this unit's payments and links.
+  const { state: s, more } = await loadStateWith(db, [
+    db.prepare('SELECT * FROM units WHERE code = ?').bind(code),
+    db.prepare('SELECT p.* FROM payments p JOIN tenancies t ON t.id = p.tenancy_id WHERE t.unit_code = ? ORDER BY p.paid_on DESC, p.created_at DESC').bind(code),
+    db.prepare('SELECT l.* FROM payment_links l JOIN tenancies t ON t.id = l.tenancy_id WHERE t.unit_code = ? ORDER BY l.created_at DESC').bind(code),
+  ]);
+  const unit = more[0].results[0] as unknown as UnitRow | undefined;
   if (!unit) throw new NotFoundError('Unit not found');
-  const s = await loadState(db);
   const all = s.tenancies.filter((t) => t.unit_code === code);
   const openRow = [...all].reverse().find((t) => isOpen(t, today)) || null;
 
   let current: any = null;
   if (openRow) {
     const ledger: Ledger = buildLedger(openRow, s.paidBy.get(openRow.id) || 0, today);
-    const [payments, links] = await db.batch([
-      db.prepare('SELECT * FROM payments WHERE tenancy_id = ? ORDER BY paid_on DESC, created_at DESC').bind(openRow.id),
-      db.prepare("SELECT * FROM payment_links WHERE tenancy_id = ? ORDER BY created_at DESC LIMIT 5").bind(openRow.id),
-    ]);
+    const payments = { results: (more[1].results as any[]).filter((p) => p.tenancy_id === openRow.id) };
+    const links = { results: (more[2].results as any[]).filter((l) => l.tenancy_id === openRow.id).slice(0, 5) };
     current = {
       ...tenancySummary(openRow, s, today),
       periods: [...ledger.periods].reverse(),

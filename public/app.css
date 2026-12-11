@@ -340,3 +340,8 @@ details.guide > a.btn.block { width: calc(100% - 2.2rem); }
 .qr{margin-top:.8rem;text-align:center}
 .qr img{width:100%;max-width:20rem;height:auto;border-radius:1rem;background:#fff;padding:.5rem;border:1px solid var(--line,#E2E8F0)}
 .qr .note{text-align:left}
+
+/* Shown while a screen is loading after a tap (so a slow connection never looks like a frozen app). */
+body.loading-screen::before{content:"";position:fixed;top:0;left:0;height:3px;width:40%;background:#0F172A;z-index:9999;animation:loadbar 1s ease-in-out infinite}
+body.loading-screen #app{opacity:.55;transition:opacity .2s}
+@keyframes loadbar{0%{left:-40%}100%{left:100%}}

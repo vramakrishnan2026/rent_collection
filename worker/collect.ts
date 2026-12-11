@@ -7,7 +7,11 @@ import { monthLabel } from './rent.ts';
 // their link has been sent since the 1st. Plus phone reminders on the 1st and the 3rd.
 
 export async function collectQueue(env: Env, today: string) {
-  const { units } = await overview(env.DB, today);
+  return queueFrom((await overview(env.DB, today)).units, today);
+}
+
+/** The "Send all" queue from units already loaded (Home uses this, so it needs no second trip). */
+export function queueFrom(units: Awaited<ReturnType<typeof overview>>['units'], today: string) {
   const since = today.slice(0, 8) + '01';
   const items = units
     .filter((u) => u.tenancy && !u.rent_free && u.tenancy.collectable > 0)

@@ -36,8 +36,8 @@ import { handleScreenshot } from './screenshot.ts';
 import { ask } from './ask.ts';
 import { getUpi } from './razorpay.ts';
 import { setSetting } from './db.ts';
-import { collectQueue, pushKey, rentReminders, subscribe, unsubscribe, notifyOwners } from './collect.ts';
-import { attachUpload, attachWaiting, dismissUpload, handleIdUpload, waitingByUnit, waitingIds } from './ids.ts';
+import { collectQueue, queueFrom, pushKey, rentReminders, subscribe, unsubscribe, notifyOwners } from './collect.ts';
+import { attachUpload, attachWaiting, dismissUpload, handleIdUpload, waitingIds } from './ids.ts';
 
 const json = (data: unknown, status = 200) =>
   new Response(JSON.stringify(data), { status, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
@@ -189,9 +189,16 @@ async function handleApi(request: Request, env: Env, url: URL, user: User): Prom
   }
 
   if (pathname === '/api/settings' && method === 'GET') {
-    return json({ razorpay: razorpayStatus(env), webhookUrl: url.origin + WEBHOOK_PATH, drive: await drive.status(env), idReading: { connected: Boolean(env.AI), last: await lastRead(env) }, upi: await getUpi(env.DB), pinSignIn: user.viewOnly ? null : await pinSignInStatus(env, url.origin) });
+    // Asked together, not one after another: each is a trip to the database.
+    const [driveStatus, last, upi, pinSignIn] = await Promise.all([drive.status(env), lastRead(env), getUpi(env.DB), user.viewOnly ? null : pinSignInStatus(env, url.origin)]);
+    return json({ razorpay: razorpayStatus(env), webhookUrl: url.origin + WEBHOOK_PATH, drive: driveStatus, idReading: { connected: Boolean(env.AI), last }, upi, pinSignIn });
   }
-  if (pathname === '/api/dashboard' && method === 'GET') return json({ ...(await dashboard(env.DB, today)), idsWaiting: await waitingByUnit(env) });
+  if (pathname === '/api/dashboard' && method === 'GET') {
+    // Home in one request and one database trip: figures, the Send-links bar and the Razorpay mode.
+    const { units, ...d } = await dashboard(env.DB, today);
+    const q = queueFrom(units, today);
+    return json({ ...d, razorpay: razorpayStatus(env), collect: { toSend: q.toSend, forMonth: q.forMonth } });
+  }
   if (pathname === '/api/units' && method === 'GET') {
     const { units, former } = await overview(env.DB, today);
     return json({ today, units, former });
@@ -214,7 +221,9 @@ async function handleApi(request: Request, env: Env, url: URL, user: User): Prom
   if (resource === 'units' && id) {
     if (seg.length === 2 && method === 'GET') {
       const code = id.toUpperCase();
-      return json({ ...(await unitDetail(env.DB, code, today)), waitingIds: await waitingIds(env, code) });
+      // Both at the same time, so the page waits for one trip to the database, not two.
+      const [detail, waiting] = await Promise.all([unitDetail(env.DB, code, today), waitingIds(env, code)]);
+      return json({ ...detail, waitingIds: waiting });
     }
     if (seg.length === 2 && method === 'PUT') {
       await updateUnit(env.DB, id.toUpperCase(), await readJson(request), ownerPin(env));
@@ -303,6 +312,17 @@ async function handleApi(request: Request, env: Env, url: URL, user: User): Prom
   return error('Not found', 404);
 }
 
+function withTiming(res: Response, ms: number) {
+  try {
+    res.headers.set('Server-Timing', `app;dur=${ms}`);
+    return res;
+  } catch {
+    const copy = new Response(res.body, res);
+    copy.headers.set('Server-Timing', `app;dur=${ms}`);
+    return copy;
+  }
+}
+
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
@@ -332,8 +352,10 @@ export default {
     }
 
     if (isApi) {
+      const started = Date.now();
       try {
-        return await handleApi(request, env, url, user);
+        // Server-Timing: how long the server took, so the phone can tell a slow server from a slow connection.
+        return withTiming(await handleApi(request, env, url, user), Date.now() - started);
       } catch (e) {
         if (e instanceof ValidationError) return error(e.message, 400);
         if (e instanceof NotFoundError) return error(e.message, 404);

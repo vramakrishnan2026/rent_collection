@@ -188,3 +188,15 @@ Also mentioned, lower priority:
 - `npm run lint` type-checks.
 - A schema change means adding a new file in `migrations/` (the next is `0012_…`). Never edit an applied migration.
 - Commit to `main` only when it's ready: every push deploys live.
+
+## Speed and "stuck on Loading" (11 Dec 2026)
+
+The owner found the phone app stuck on "Loading" around rent time, and Home, Units and Send links slow. They had asked ChatGPT for a monitoring agent; what it built (10–11 Dec, PRs #10, #11, #14, #15) checked the site from GitHub but couldn't see the phone, so the cause itself was fixed instead:
+
+- **Nothing could stop a stalled request.** The app's server calls had no time limit, so a phone connection that stalled left "Loading" up for ever. Now reading has a **15-second limit and is tried once more by itself**, then the screen says so with **Try again**. Changes (record, send, upload) are never retried. If the app itself doesn't arrive in 20 seconds, the page offers a reload.
+- **Too many trips to the database.** Each trip to D1 can be far from the phone. Home made 3 requests and waited on 5 database trips one after another; a unit page 4. Now **Home is one request and one trip**, a unit page one trip's wait, Settings asks its settings together. Measured with 0.2 s per trip: Home 1.0 s → 0.2 s, unit page 0.8 s → 0.2 s, Settings 1.0 s → 0.4 s.
+- **A tab tap now shows a loading bar** at once (after 0.25 s), so a slow load no longer looks frozen.
+- **Loading times on this phone** (Settings): the last screens with total time, server part and connection part (`Server-Timing` header on every API answer). Kept on the phone only; no tenant data.
+- **ChatGPT's monitor:** the public checks and Cloudflare token check stay; the **signed-in browser check was removed**, because it needed PIN sign-in on for good (meant only for Razorpay's KYC), showed real tenants to GitHub's servers and expired every 14 days. See `ops-agent/README.md`. The ops history page stays (owner sign-in).
+- `npm test` has a **Speed** section that fails if Home or a unit page goes back to several trips. `D1_DELAY_MS=200 npm run preview` gives a slow database to try screens with.
+
