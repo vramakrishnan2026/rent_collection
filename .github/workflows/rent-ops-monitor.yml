@@ -7,6 +7,9 @@ on:
     branches: [main]
   deployment_status:
   workflow_dispatch:
+  # Twice a day as well (India time 8:35 AM and 4:35 PM), so a problem is caught even on days nothing is pushed.
+  schedule:
+    - cron: '5 3,11 * * *'
 
 permissions:
   contents: read
