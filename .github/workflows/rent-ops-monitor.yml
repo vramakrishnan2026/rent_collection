@@ -1,14 +1,10 @@
 name: Rent Collection Ops Monitor
 
 on:
-  pull_request:
-    branches: [main]
   push:
     branches: [main]
   deployment_status:
   workflow_dispatch:
-  schedule:
-    - cron: '*/15 * * * *'
 
 permissions:
   contents: read
@@ -16,84 +12,112 @@ permissions:
 
 concurrency:
   group: rent-collection-ops-monitor
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
-  public-health:
+  production-journey:
     if: ${{ github.event_name != 'deployment_status' || github.event.deployment_status.state == 'success' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 3
+    timeout-minutes: 15
+    env:
+      APP_URL: https://rent-collection.kvinay14.workers.dev
+      RENT_OPS_VISITOR_PIN: ${{ secrets.RENT_OPS_VISITOR_PIN }}
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
 
-      - name: Run public application smoke checks
-        id: monitor
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Check public sign-in and access boundary
+        id: public
         continue-on-error: true
         run: node ops-agent/monitor.mjs
-        env:
-          APP_URL: https://rent-collection.kvinay14.workers.dev
 
-      - name: Record incident in GitHub
-        if: steps.monitor.outcome == 'failure'
+      - name: Install browser test dependency
+        if: ${{ env.RENT_OPS_VISITOR_PIN != '' }}
+        run: |
+          npm install --no-save --package-lock=false playwright
+          npx playwright install --with-deps chromium
+
+      - name: Run authenticated read-only browser journey
+        id: browser
+        if: ${{ env.RENT_OPS_VISITOR_PIN != '' }}
+        continue-on-error: true
+        run: node ops-agent/browser-monitor.mjs
+
+      - name: Explain pending visitor PIN setup
+        if: ${{ env.RENT_OPS_VISITOR_PIN == '' }}
+        run: |
+          echo '### Authenticated browser journey is awaiting one secret' >> "$GITHUB_STEP_SUMMARY"
+          echo 'The public checks ran. Add the repository Actions secret RENT_OPS_VISITOR_PIN (the eight-digit, view-only PIN created in Rent Collection Settings) to enable real-user navigation and performance checks.' >> "$GITHUB_STEP_SUMMARY"
+          echo 'The PIN value is never printed in logs.' >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Check Cloudflare Worker metadata access
+        id: cloudflare
+        if: ${{ env.CLOUDFLARE_API_TOKEN != '' && env.CLOUDFLARE_ACCOUNT_ID != '' }}
+        continue-on-error: true
+        run: node ops-agent/cloudflare-check.mjs
+
+      - name: Record or update the Ops Agent incident
+        if: always() && (steps.public.outcome == 'failure' || steps.browser.outcome == 'failure' || steps.cloudflare.outcome == 'failure')
         uses: actions/github-script@v7
         with:
           script: |
-            const title = '[Ops Agent] Rent Collection health check failed';
-            const runUrl = `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`;
+            const title = '[Ops Agent] Rent Collection production journey failed';
+            const runUrl = context.serverUrl + '/' + context.repo.owner + '/' + context.repo.repo + '/actions/runs/' + context.runId;
+            const failures = [
+              ['Public sign-in checks', '${{ steps.public.outcome }}'],
+              ['Authenticated browser journey', '${{ steps.browser.outcome }}'],
+              ['Cloudflare Worker metadata', '${{ steps.cloudflare.outcome }}']
+            ].filter((item) => item[1] === 'failure').map((item) => item[0]);
             const body = [
-              'The public application smoke check failed after its built-in retries.',
+              'The Rent Collection production monitor found a failure.',
               '',
-              `- Event: ${context.eventName}`,
-              `- Ref: ${context.ref}`,
-              `- Workflow run: ${runUrl}`,
-              `- Commit: ${context.sha}`,
+              ...failures.map((name) => '- ' + name),
+              '- Event: ' + context.eventName,
+              '- Commit: ' + context.sha,
+              '- Workflow run: ' + runUrl,
               '',
-              'Review the workflow log for the exact failing check. This monitor performs public GET requests only and does not access tenant or payment data.'
+              'The browser journey uses the dedicated view-only visitor PIN. It only reads app screens and APIs; it does not create, edit, delete, send, export, or change tenant/payment data. Review the workflow summary and logs for timings and the failing check.'
             ].join('\n');
-            const { owner, repo } = context.repo;
-            const existing = await github.rest.issues.listForRepo({
-              owner, repo, state: 'open', per_page: 100
-            });
+            const owner = context.repo.owner;
+            const repo = context.repo.repo;
+            const existing = await github.rest.issues.listForRepo({ owner, repo, state: 'open', per_page: 100 });
             const issue = existing.data.find((item) => item.title === title);
             if (issue) {
               await github.rest.issues.createComment({ owner, repo, issue_number: issue.number, body });
-              core.info(`Updated existing incident issue #${issue.number}`);
+              core.info('Updated incident issue #' + issue.number);
             } else {
               const created = await github.rest.issues.create({ owner, repo, title, body });
-              core.info(`Created incident issue #${created.data.number}`);
+              core.info('Created incident issue #' + created.data.number);
             }
 
       - name: Close incident after recovery
-        if: steps.monitor.outcome == 'success'
+        if: always() && steps.public.outcome == 'success' && steps.browser.outcome != 'failure' && steps.cloudflare.outcome != 'failure'
         uses: actions/github-script@v7
         with:
           script: |
-            const title = '[Ops Agent] Rent Collection health check failed';
-            const { owner, repo } = context.repo;
-            const existing = await github.rest.issues.listForRepo({
-              owner, repo, state: 'open', per_page: 100
-            });
+            const title = '[Ops Agent] Rent Collection production journey failed';
+            const owner = context.repo.owner;
+            const repo = context.repo.repo;
+            const existing = await github.rest.issues.listForRepo({ owner, repo, state: 'open', per_page: 100 });
             const issue = existing.data.find((item) => item.title === title);
             if (issue) {
               await github.rest.issues.createComment({
                 owner, repo, issue_number: issue.number,
-                body: 'The public application health checks are passing again. This incident is being closed automatically. Verify the workflow run for evidence.'
+                body: 'The production monitoring checks are passing again. See the linked workflow run for the recovery evidence.'
               });
-              await github.rest.issues.update({
-                owner, repo, issue_number: issue.number, state: 'closed'
-              });
-              core.info(`Closed recovered incident issue #${issue.number}`);
+              await github.rest.issues.update({ owner, repo, issue_number: issue.number, state: 'closed' });
+              core.info('Closed recovered incident issue #' + issue.number);
             }
 
-      - name: Fail workflow when application health check fails
-        if: steps.monitor.outcome == 'failure'
+      - name: Fail workflow if a configured check failed
+        if: steps.public.outcome == 'failure' || steps.browser.outcome == 'failure' || steps.cloudflare.outcome == 'failure'
         run: |
-          echo 'Rent Collection health check failed. See the incident issue and monitor output.'
+          echo 'Rent Collection production monitoring failed. Review the workflow summary and Ops Agent incident.'
           exit 1
-
-      - name: Check Cloudflare Worker metadata access
-        run: node ops-agent/cloudflare-check.mjs
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
