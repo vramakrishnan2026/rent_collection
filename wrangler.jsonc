@@ -17,8 +17,7 @@
     "run_worker_first": true
   },
 
-  // Cloudflare D1 (SQLite). Create it in the dashboard (Storage & Databases > D1)
-  // with the name "rent_collection", then paste its Database ID below.
+  // Cloudflare D1 (SQLite). Production database.
   "d1_databases": [
     {
       "binding": "DB",
@@ -30,6 +29,17 @@
 
   // Cloudflare Workers AI: reads the name off tenant ID photos (free daily allowance).
   "ai": { "binding": "AI" },
+
+  // Preview-only bindings: isolated D1 database; does not point at production.
+  "previews": {
+    "d1_databases": [
+      {
+        "binding": "DB",
+        "database_id": "b9894182-03cf-4e15-8b6b-db3822e8e1c1"
+      }
+    ],
+    "ai": { "binding": "AI" }
+  },
 
   // 9:00 AM India time every day: checks Razorpay for any payment the webhook missed.
   "triggers": { "crons": ["30 3 * * *"] },

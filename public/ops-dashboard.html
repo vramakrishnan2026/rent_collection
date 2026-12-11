@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#0b1220">
+  <title>Rent Repo Monitor</title>
+  <style>
+    :root{color-scheme:dark;--bg:#0b1220;--panel:#121d2e;--panel2:#172438;--line:#26364c;--text:#edf3fb;--muted:#91a2b8;--green:#38c990;--red:#ff6b78;--amber:#f5bd58;--blue:#82b7ff}
+    *{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 12% 0%,#172a43 0,transparent 38%),var(--bg);color:var(--text);font:15px/1.5 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+    a{color:var(--blue);text-decoration:none}a:hover{text-decoration:underline}.wrap{max-width:1120px;margin:auto;padding:28px 18px 56px}
+    header{display:flex;justify-content:space-between;align-items:flex-start;gap:16px;margin-bottom:24px}.eyebrow{font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:var(--muted);font-weight:700}
+    h1{font-size:clamp(27px,4vw,38px);letter-spacing:-.04em;margin:3px 0 4px}.sub{color:var(--muted);font-size:13px}
+    .actions{display:flex;gap:9px;align-items:center;flex-wrap:wrap}.btn{border:1px solid var(--line);background:var(--panel2);color:var(--text);padding:9px 13px;border-radius:10px;font-weight:650;cursor:pointer}.btn:hover{border-color:#52729b}.btn:disabled{opacity:.5;cursor:wait}
+    .pill{display:inline-flex;align-items:center;gap:7px;border:1px solid var(--line);padding:5px 10px;border-radius:999px;font-size:12px;color:var(--muted);white-space:nowrap}.dot{width:7px;height:7px;border-radius:50%;background:currentColor}.ok{color:var(--green)}.bad{color:var(--red)}.warn{color:var(--amber)}.neutral{color:var(--muted)}
+    .grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:20px 0}.card,.panel{background:linear-gradient(180deg,rgba(23,36,56,.96),rgba(18,29,46,.96));border:1px solid var(--line);border-radius:16px}
+    .card{padding:16px}.label{font-size:12px;color:var(--muted)}.value{font-size:30px;font-weight:750;letter-spacing:-.04em;margin:3px 0}.hint{font-size:12px;color:var(--muted)}
+    .panel{padding:18px;margin-top:14px}.panelhead{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:14px}.panel h2{font-size:16px;margin:0;letter-spacing:-.02em}.panelhead small{color:var(--muted)}
+    .runlist{display:grid;gap:9px}.run{display:grid;grid-template-columns:64px minmax(0,1fr) auto;gap:12px;align-items:center;padding:12px;background:rgba(8,15,27,.42);border:1px solid var(--line);border-radius:12px}.runno{font-weight:750;font-size:14px}.runname{font-weight:650;overflow-wrap:anywhere}.meta{font-size:12px;color:var(--muted);margin-top:3px}.status{font-size:11px;font-weight:750;text-transform:uppercase;letter-spacing:.06em}.faildetail{font-size:12px;color:var(--red);margin-top:5px}
+    .incident{padding:14px;border:1px solid var(--line);border-radius:12px;background:rgba(8,15,27,.42);margin-bottom:9px}.incidenttop{display:flex;justify-content:space-between;gap:12px}.incidenttitle{font-weight:700}.body{font-size:13px;color:var(--muted);white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;max-height:100px;overflow:hidden}
+    .bars{display:flex;align-items:flex-end;gap:7px;height:72px;padding:8px 2px 0}.bar{flex:1;min-width:8px;border-radius:5px 5px 2px 2px;background:#315174;position:relative}.bar.success{background:#279b76}.bar.failure{background:#b84d5c}.bar.other{background:#68788d}.bar:hover{opacity:.8}
+    .legend{display:flex;gap:14px;flex-wrap:wrap;color:var(--muted);font-size:11px;margin-top:9px}.legend span{display:flex;align-items:center;gap:6px}
+    .foot{font-size:12px;color:var(--muted);line-height:1.6;margin-top:18px}.empty{padding:22px;text-align:center;color:var(--muted);border:1px dashed var(--line);border-radius:12px}
+    .error{color:var(--red);background:#3a1d2a;border:1px solid #713343;border-radius:12px;padding:12px;margin-top:12px;display:none}
+    @media(max-width:760px){.grid{grid-template-columns:repeat(2,minmax(0,1fr))}.run{grid-template-columns:52px minmax(0,1fr)}.run .status{grid-column:2}.actions{justify-content:flex-start}header{display:block}.actions{margin-top:14px}}
+    @media(max-width:390px){.wrap{padding:20px 12px}.grid{gap:8px}.card{padding:12px}.value{font-size:26px}}
+  </style>
+</head>
+<body>
+<main class="wrap">
+  <header>
+    <div>
+      <div class="eyebrow">Operations · read-only monitor</div>
+      <h1>Rent Repo Monitor</h1>
+      <div class="sub">vramakrishnan2026 / rent_collection</div>
+    </div>
+    <div class="actions">
+      <span class="pill"><span class="dot ok"></span>Live GitHub data</span>
+      <button class="btn" id="refresh">↻ Refresh</button>
+      <a class="btn" href="https://github.com/vramakrishnan2026/rent_collection/actions" target="_blank" rel="noopener">Actions ↗</a>
+      <a class="btn" href="https://github.com/vramakrishnan2026/rent_collection/issues" target="_blank" rel="noopener">Issues ↗</a>
+    </div>
+  </header>
+
+  <div id="error" class="error" role="alert"></div>
+  <section class="grid" aria-label="Repository summary">
+    <article class="card"><div class="label">Latest workflow</div><div class="value" id="latestRun">—</div><div class="hint" id="latestState">Loading…</div></article>
+    <article class="card"><div class="label">Open Ops Agent incidents</div><div class="value" id="openIncidents">—</div><div class="hint" id="incidentHint">Loading…</div></article>
+    <article class="card"><div class="label">Runs returned by GitHub</div><div class="value" id="runCount">—</div><div class="hint">Most recent 30 shown below</div></article>
+    <article class="card"><div class="label">Last refreshed</div><div class="value" style="font-size:20px" id="refreshed">—</div><div class="hint">Refreshes automatically every 5 minutes</div></article>
+  </section>
+
+  <section class="panel">
+    <div class="panelhead"><h2>Workflow history</h2><small>Newest first · select a run for its GitHub details</small></div>
+    <div id="bars" class="bars" aria-label="Recent workflow outcomes"></div>
+    <div class="legend"><span><i class="dot" style="color:var(--green)"></i>Passed</span><span><i class="dot" style="color:var(--red)"></i>Failed</span><span><i class="dot" style="color:#68788d"></i>Other / in progress</span></div>
+    <div id="runs" class="runlist" style="margin-top:14px"><div class="empty">Loading workflow history…</div></div>
+  </section>
+
+  <section class="panel">
+    <div class="panelhead"><h2>Ops Agent incidents</h2><small>Open and closed issue history</small></div>
+    <div id="incidents"><div class="empty">Loading incidents…</div></div>
+  </section>
+
+  <p class="foot">
+    <strong>Data and privacy:</strong> this page reads public workflow-run and issue metadata directly from GitHub. It does not copy monitoring history into Cloudflare or access tenant/payment records. The Rent Collection application uses Cloudflare D1 for its app database; tenant ID photos are stored in Google Drive. See the repository README for the app's data architecture.
+    <br>Dashboard access is protected by the Rent Collection sign-in. Monitoring is read-only; no retries, issue edits, merges or deployments are triggered here.
+  </p>
+</main>
+<script>
+(() => {
+  const owner='vramakrishnan2026', repo='rent_collection', api='https://api.github.com/repos/'+owner+'/'+repo;
+  const $=id=>document.getElementById(id);
+  const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const date=s=>s?new Date(s).toLocaleString(undefined,{dateStyle:'medium',timeStyle:'short'}):'—';
+  const stateClass=r=>r.conclusion==='success'?'ok':r.conclusion==='failure'?'bad':r.status==='in_progress'?'warn':'neutral';
+  const stateLabel=r=>r.status==='in_progress'?'In progress':r.conclusion||r.status||'Unknown';
+  async function get(path){const res=await fetch(api+path,{headers:{Accept:'application/vnd.github+json','X-GitHub-Api-Version':'2022-11-28'}});if(!res.ok)throw new Error('GitHub API returned HTTP '+res.status+' for '+path);return res.json()}
+  async function failedChecks(run){
+    try{
+      const data=await get('/actions/runs/'+run.id+'/jobs?per_page=100');
+      const bad=[];
+      for(const job of (data.jobs||[])){
+        const failed=(job.steps||[]).filter(s=>s.conclusion==='failure').map(s=>s.name);
+        if(job.conclusion==='failure')bad.push(job.name+(failed.length?' · '+failed.join(', '):''));
+      }
+      return bad;
+    }catch{return []}
+  }
+  function renderRuns(runs){
+    $('bars').innerHTML=runs.slice(0,20).reverse().map(r=>'<a class="bar '+(r.conclusion==='success'?'success':r.conclusion==='failure'?'failure':'other')+'" style="height:'+(r.conclusion==='failure'?88:r.conclusion==='success'?62:35)+'%" title="'+esc('#'+r.run_number+' · '+stateLabel(r))+'" href="'+esc(r.html_url)+'" target="_blank" rel="noopener"></a>').join('');
+    $('runs').innerHTML=runs.length?runs.map(r=>'<article class="run"><div class="runno">#'+esc(r.run_number)+'</div><div><div class="runname"><a href="'+esc(r.html_url)+'" target="_blank" rel="noopener">'+esc(r.display_title||r.name||'Workflow run')+'</a></div><div class="meta">'+esc(r.name||'')+' · '+esc(r.event||'')+' · '+esc(date(r.created_at))+'</div><div class="faildetail" id="failure-'+r.id+'"></div></div><div class="status '+stateClass(r)+'">'+esc(stateLabel(r))+'</div></article>').join(''):'<div class="empty">No workflow runs were returned.</div>';
+    runs.filter(r=>r.conclusion==='failure').slice(0,8).forEach(async r=>{const checks=await failedChecks(r);const el=$('failure-'+r.id);if(el&&checks.length)el.textContent='Failed check/job: '+checks.join(' · ')});
+  }
+  function renderIncidents(issues){
+    const ops=issues.filter(i=>!i.pull_request&&String(i.title||'').startsWith('[Ops Agent]'));
+    const open=ops.filter(i=>i.state==='open');
+    $('openIncidents').textContent=open.length;
+    $('incidentHint').textContent=ops.length+' total Ops Agent issues';
+    $('incidents').innerHTML=ops.length?ops.map(i=>'<article class="incident"><div class="incidenttop"><div class="incidenttitle"><a href="'+esc(i.html_url)+'" target="_blank" rel="noopener">#'+esc(i.number)+' · '+esc(i.title)+'</a></div><span class="status '+(i.state==='open'?'bad':'ok')+'">'+esc(i.state)+'</span></div><div class="meta">Opened '+esc(date(i.created_at))+' · Updated '+esc(date(i.updated_at))+'</div><div class="body">'+esc((i.body||'No description supplied.').slice(0,900))+'</div></article>').join(''):'<div class="empty">No Ops Agent issues found.</div>';
+  }
+  async function refresh(){
+    const btn=$('refresh');btn.disabled=true;$('error').style.display='none';
+    try{
+      const [runData,issueData]=await Promise.all([get('/actions/runs?per_page=30'),get('/issues?state=all&per_page=100&sort=created&direction=desc')]);
+      const runs=runData.workflow_runs||[];
+      $('runCount').textContent=runData.total_count??runs.length;
+      if(runs.length){const latest=runs[0];$('latestRun').textContent='#'+latest.run_number;$('latestState').innerHTML='<span class="'+stateClass(latest)+'">'+esc(stateLabel(latest))+'</span> · '+esc(date(latest.created_at))}else{$('latestRun').textContent='—';$('latestState').textContent='No runs found'}
+      renderRuns(runs);renderIncidents(issueData||[]);
+      $('refreshed').textContent=new Date().toLocaleTimeString(undefined,{hour:'2-digit',minute:'2-digit'});
+    }catch(e){$('error').textContent='Could not load GitHub history: '+e.message+'. Try Refresh again.';$('error').style.display='block'}
+    finally{btn.disabled=false}
+  }
+  $('refresh').addEventListener('click',refresh);
+  refresh();setInterval(refresh,300000);
+})();
+</script>
+</body>
+</html>
