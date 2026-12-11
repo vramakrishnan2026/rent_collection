@@ -1,6 +1,8 @@
 name: Rent Collection Ops Monitor
 
 on:
+  pull_request:
+    branches: [main]
   push:
     branches: [main]
   deployment_status:
@@ -37,6 +39,9 @@ jobs:
         id: public
         continue-on-error: true
         run: node ops-agent/monitor.mjs
+
+      - name: Validate browser monitor syntax
+        run: node --check ops-agent/browser-monitor.mjs
 
       - name: Install browser test dependency
         if: ${{ env.RENT_OPS_VISITOR_PIN != '' }}
