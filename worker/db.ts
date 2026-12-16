@@ -612,7 +612,8 @@ export async function recordPayment(db: D1Database, body: any, by: string, today
   const method = str(body?.method, 20);
   if (!(METHODS as readonly string[]).includes(method)) throw new ValidationError('Choose how it was paid');
   const reference = str(body?.reference, 80).replace(/\s+/g, '').toUpperCase() || null;
-  if (method === 'upi' && reference) {
+  if (method === 'upi') {
+    if (!reference) throw new ValidationError('A UPI UTR / reference number is required');
     if (!/^[A-Z0-9]{8,35}$/.test(reference) || !/\d{6}/.test(reference)) throw new ValidationError('Enter a valid UPI UTR / reference number');
     const duplicate = await db.prepare("SELECT t.unit_code, p.paid_on FROM payments p JOIN tenancies t ON t.id = p.tenancy_id WHERE upper(replace(p.reference, ' ', '')) = ? LIMIT 1").bind(reference).first<{ unit_code: string; paid_on: string }>();
     if (duplicate) throw new ValidationError('This UTR is already recorded for ' + duplicate.unit_code + ' on ' + duplicate.paid_on);
@@ -656,7 +657,8 @@ export async function confirmPaymentReview(db: D1Database, id: string, body: any
   const paid_on = date(body?.paid_on ?? review.paid_on, 'Payment date');
   if (paid_on > today) throw new ValidationError('Payment date can’t be in the future');
   const reference = str(body?.utr ?? review.utr, 80).replace(/\s+/g, '').toUpperCase() || null;
-  if (reference && (!/^[A-Z0-9]{8,35}$/.test(reference) || !/\d{6}/.test(reference))) throw new ValidationError('Enter a valid UPI UTR / reference number');
+  if (!reference) throw new ValidationError('A UPI UTR / reference number is required');
+  if (!/^[A-Z0-9]{8,35}$/.test(reference) || !/\d{6}/.test(reference)) throw new ValidationError('Enter a valid UPI UTR / reference number');
   const paymentId = newId();
   const now = nowIso();
   const insert = await db.prepare("INSERT INTO payments (id, tenancy_id, amount, paid_on, method, reference, note, created_by) SELECT ?, ?, ?, ?, 'upi', ?, 'Confirmed against bank statement', ? WHERE EXISTS (SELECT 1 FROM payment_screenshot_reviews WHERE id = ? AND status = 'pending') AND NOT EXISTS (SELECT 1 FROM payments WHERE ? IS NOT NULL AND upper(replace(reference, ' ', '')) = ?)")
