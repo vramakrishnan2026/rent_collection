@@ -682,14 +682,14 @@ await test('reading payment screenshots: dates, amounts and UTRs in many shapes'
   assert.equal(cleanUtr('6312 4567 8901'), '631245678901');
   assert.equal(cleanUtr('N/A'), null);
   const r = readFromReply('Sure! {"status":"Payment Successful","amount":"₹12,000.00","date":"2026-11-05","utr":"631245678901","payer":"RAVI KUMAR","payee":"owner@okhdfcbank"}', today);
-  assert.deepEqual(r, { status: 'success', amount: 12000, date: '2026-11-05', utr: '631245678901', payer: 'RAVI KUMAR', payee: 'owner@okhdfcbank' });
+  assert.deepEqual(r, { status: 'success', amount: 12000, date: '2026-11-05', time: null, utr: '631245678901', payer: 'RAVI KUMAR', payee: 'owner@okhdfcbank', bankApp: null, riskFlags: [], riskNote: null });
 });
 let aiShot = null;
 let lastAsk = null;
 const prevAI = env.AI.run;
 env.AI.run = async (m, input) => {
   const text = JSON.stringify(input);
-  if (text.includes('screenshot of a UPI')) return { response: JSON.stringify(aiShot) };
+  if (text.includes('Read this UPI / bank payment screenshot')) return { response: JSON.stringify(aiShot) };
   if (text.includes('Challaghatta Home, a 24-unit building')) {
     lastAsk = input;
     return { response: 'G2 (Asha Rao) owes ₹10,000 for October 2026.' };
@@ -711,33 +711,47 @@ await test('UPI ID is set from Settings, with the PIN', async () => {
   assert.deepEqual(r.body.upi, { id: 'owner@okhdfcbank', name: 'Vinay' });
   assert.equal((await call('/api/settings')).body.upi.id, 'owner@okhdfcbank');
 });
-await test('a clear screenshot is recorded straight away; the same UTR twice is not', async () => {
+await test('every screenshot is queued and only bank-verified receipts enter the ledger', async () => {
   const g2 = (await call('/api/units/G2')).body.current;
-  aiShot = { status: 'success', amount: 5000, date: '2026-11-10', utr: '631245678901', payer: 'Asha Rao', payee: 'owner@okhdfcbank' };
+  aiShot = { status: 'success', amount: 5000, date: '2026-11-10', time: '10:35 AM', utr: '631245678901', payer: 'Asha Rao', payee: 'owner@okhdfcbank', bank_app: 'PhonePe' };
   const r = await shot();
-  assert.equal(r.body.recorded, true, JSON.stringify(r.body));
+  assert.equal(r.body.queued, true, JSON.stringify(r.body));
+  assert.equal(r.body.recorded, false);
   assert.equal(r.body.unit, 'G2');
+  const before = (await call('/api/units/G2')).body.current;
+  assert.equal(before.totalPaid, g2.totalPaid, 'screenshot upload must not create a payment');
+  const queue = await call('/api/payment-reviews');
+  const item = queue.body.find((x) => x.id === r.body.reviewId);
+  assert.equal(item.paid_at, '10:35');
+  assert.equal(item.bank_app, 'PhonePe');
+  const confirm = await call('/api/payment-reviews/' + r.body.reviewId + '/confirm', { method: 'POST', body: { tenancy_id: g2.id, amount: 5000, paid_on: '2026-11-10', utr: '631245678901' } });
+  assert.equal(confirm.status, 200, JSON.stringify(confirm.body));
   const after = (await call('/api/units/G2')).body.current;
   assert.equal(after.totalPaid - g2.totalPaid, 5000);
   const p = after.payments.find((x) => x.reference === '631245678901');
-  assert.deepEqual([p.method, p.paid_on, p.note], ['upi', '2026-11-10', 'From screenshot']);
+  assert.deepEqual([p.method, p.paid_on, p.note], ['upi', '2026-11-10', 'Confirmed against bank statement']);
   const again = await shot();
-  assert.equal(again.body.recorded, false);
-  assert.match(again.body.reasons.join(' '), /already recorded/);
+  assert.equal(again.body.queued, true);
+  assert.match(again.body.reasons.join(' '), /already recorded|matches an existing payment/);
 });
-await test('anything doubtful opens the form instead, with the reason', async () => {
-  aiShot = { status: 'success', amount: 5000, date: '2026-11-11', utr: '631245678902', payer: 'Asha Rao', payee: 'someoneelse@ybl' };
+await test('suspicious screenshots are retained and flagged, never auto-recorded', async () => {
+  aiShot = { status: 'success', amount: 5000, date: '2026-11-11', time: '11:05', utr: '631245678902', payer: 'Asha Rao', payee: 'someoneelse@ybl', risk_flags: ['font mismatch'], risk_note: 'Visible overlay' };
   let r = await shot();
-  assert.deepEqual([r.body.recorded, r.body.unit], [false, 'G2']);
-  assert.match(r.body.reasons[0], /not your UPI ID/);
+  assert.deepEqual([r.body.queued, r.body.recorded, r.body.unit], [true, false, 'G2']);
+  assert.match(r.body.reasons.join(' '), /Recipient UPI ID does not match/);
+  assert.match(r.body.reasons.join(' '), /font mismatch/);
   aiShot = { status: 'failed', amount: 5000, date: '2026-11-11', utr: '631245678903', payer: 'Asha Rao', payee: null };
-  assert.match((await shot()).body.reasons.join(' '), /failed/);
-  aiShot = { status: 'success', amount: 777, date: '2026-11-11', utr: '631245678904', payer: 'Unknown Person', payee: null };
   r = await shot();
-  assert.match(r.body.reasons.join(' '), /tenant/);
-  // …but choosing the tenant on their unit page settles it
-  r = await shot({ tenancy_id: g2 });
-  assert.equal(r.body.recorded, true);
+  assert.equal(r.body.queued, true);
+  assert.match(r.body.reasons.join(' '), /failed/);
+  assert.match(r.body.reasons.join(' '), /Recipient \/ payee is missing/);
+  aiShot = { status: 'success', amount: 777, date: '2026-11-11', utr: '631245678904', payer: 'Unknown Person', payee: 'owner@okhdfcbank' };
+  r = await shot();
+  assert.equal(r.body.queued, true);
+  assert.match(r.body.reasons.join(' '), /Tenant could not be identified/);
+  // Choosing a tenant when reviewing lets the owner confirm only after checking the bank statement.
+  const confirm = await call('/api/payment-reviews/' + r.body.reviewId + '/confirm', { method: 'POST', body: { tenancy_id: (await call('/api/units/G2')).body.current.id, amount: 777, paid_on: '2026-11-11', utr: '631245678904' } });
+  assert.equal(confirm.status, 200, JSON.stringify(confirm.body));
 });
 await test('rent message includes the direct UPI option', async () => {
   const saved = [env.RAZORPAY_KEY_ID, env.RAZORPAY_KEY_SECRET];
