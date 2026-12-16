@@ -5,6 +5,7 @@ import { addMonths, buildLedger, financialYear, increaseDate, monthPeriods, rate
 import { makeSession } from '../worker/auth.ts';
 import { signatureFor } from '../worker/razorpay.ts';
 import worker from '../worker/index.ts';
+import { cleanDate, cleanTime, cleanUtr, readFromReply } from '../worker/screenshot.ts';
 
 let passed = 0;
 const test = async (name, fn) => {
@@ -17,6 +18,29 @@ const test = async (name, fn) => {
     throw e;
   }
 };
+
+console.log('UPI screenshot parsing');
+await test('rejects impossible calendar dates and accepts valid Indian date formats', () => {
+  assert.equal(cleanDate('2026-02-31', '2026-12-16'), null);
+  assert.equal(cleanDate('16/12/2026', '2026-12-16'), '2026-12-16');
+});
+await test('normalizes transaction time and rejects invalid times', () => {
+  assert.equal(cleanTime('12:05 AM'), '00:05');
+  assert.equal(cleanTime('12:05 PM'), '12:05');
+  assert.equal(cleanTime('23:59'), '23:59');
+  assert.equal(cleanTime('24:00'), null);
+});
+await test('validates and normalizes UTR references', () => {
+  assert.equal(cleanUtr(' 1234 5678 9012 '), '123456789012');
+  assert.equal(cleanUtr('12345'), null);
+  assert.equal(cleanUtr('ABCDEFGH'), null);
+});
+await test('extracts timestamp, bank/app and visual risk indicators', () => {
+  const r = readFromReply({ response: JSON.stringify({ status: 'success', amount: '₹9,000', date: '16 Dec 2026', time: '9:41 PM', utr: '123456789012', payer: 'Tenant', payee: 'owner@upi', bank_app: 'PhonePe', risk_flags: ['font mismatch'], risk_note: 'Visible overlay' }) }, '2026-12-16');
+  assert.deepEqual([r.amount, r.date, r.time, r.utr, r.bankApp], [9000, '2026-12-16', '21:41', '123456789012', 'PhonePe']);
+  assert.deepEqual(r.riskFlags, ['font mismatch']);
+  assert.equal(r.riskNote, 'Visible overlay');
+});
 
 console.log('Rent rules');
 await test('due day keeps the move-in day, or the month end', () => {
