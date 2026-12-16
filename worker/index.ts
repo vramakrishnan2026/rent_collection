@@ -19,6 +19,9 @@ import {
   listPayments,
   overview,
   recordPayment,
+  listPaymentReviews,
+  confirmPaymentReview,
+  dismissPaymentReview,
   settleDeposit,
   settlementPreview,
   securityView,
@@ -147,8 +150,16 @@ async function handleApi(request: Request, env: Env, url: URL, user: User): Prom
   // Ask your data (read-only summary + AI)
   if (pathname === '/api/ask' && method === 'POST') return json(await ask(env, await readJson(request), today));
 
-  // UPI payment screenshots: read, and record straight away when everything checks out
+  // UPI screenshots are queued for manual confirmation against the bank statement.
   if (pathname === '/api/payments/screenshot' && method === 'POST') return json(await handleScreenshot(request, env, user.email, today));
+  if (pathname === '/api/payment-reviews' && method === 'GET') return json(await listPaymentReviews(env.DB));
+  const reviewMatch = pathname.match(/^\/api\/payment-reviews\/([^/]+)\/(confirm|dismiss)$/);
+  if (reviewMatch && method === 'POST') {
+    const reviewId = decodeURIComponent(reviewMatch[1]);
+    if (reviewMatch[2] === 'confirm') return json(await confirmPaymentReview(env.DB, reviewId, await readJson(request), user.email, today));
+    await dismissPaymentReview(env.DB, reviewId);
+    return json({ success: true });
+  }
 
   // The owner's UPI ID for direct payments (PIN: it decides where tenants send money)
   if (pathname === '/api/settings/upi' && method === 'PUT') {

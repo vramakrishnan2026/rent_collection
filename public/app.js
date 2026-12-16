@@ -239,7 +239,7 @@ function unitMapHtml(units) {
 // ---------- owner: dashboard ----------
 
 async function viewHome() {
-  const d = await api('/api/dashboard');
+  const [d, reviews] = await Promise.all([api('/api/dashboard'), api('/api/payment-reviews')]);
   const s = { razorpay: d.razorpay };
   const q = d.collect;
   const fyLabel = `FY ${d.financialYear.start.slice(0, 4)}–${d.financialYear.end.slice(2, 4)}`;
@@ -297,6 +297,18 @@ async function viewHome() {
   if (!s.razorpay.configured) banners.push('Razorpay isn’t connected yet, so rent links are off. You can still record payments by hand.');
   else if (s.razorpay.mode === 'test') banners.push('Razorpay is in <b>test mode</b>: links take test payments only.' + (d.collected.testTotal ? ` ${inr(d.collected.testTotal)} of test payments are counted (clear them in Settings).` : ''));
   if (d.idsWaiting?.length) banners.push(`📷 New ID photos to attach: ${d.idsWaiting.map((w) => `<a href="#/unit/${esc(w.unit)}"><b>${esc(w.unit)}</b>${w.n > 1 ? ` (${w.n})` : ''}</a>`).join(', ')}`);
+
+  const reviewQueue = reviews.length ? `<div class="card" style="margin-bottom:1rem">
+    <div class="card-h"><h2>UPI screenshots to review</h2><span class="chip pending">${reviews.length} waiting</span></div>
+    <p class="note">Check your bank statement before confirming. A screenshot alone does not prove receipt.</p>
+    <div class="list">${reviews.map((r) => `<div class="row">
+      <div class="main"><div class="t">${esc(r.unit_code || 'Tenant not matched')} · ${esc(r.contact_name || r.payer || 'Name not read')}</div>
+      <div class="d">${r.amount ? inr(r.amount) : 'Amount unread'} · ${r.paid_on ? fmtDate(r.paid_on) : 'Date unread'} ${r.paid_at ? '· ' + esc(r.paid_at) : ''}</div>
+      <div class="d">UTR: ${esc(r.utr || 'not read')} · ${esc(r.bank_app || 'Bank/app unknown')}</div>
+      ${r.risk_flags?.length ? `<div class="d" style="color:var(--red)">⚠ ${esc(r.risk_flags.slice(0,2).join(' · '))}</div>` : '<div class="d">No visual flags; bank verification is still required.</div>'}</div>
+      <button class="btn small primary" data-review="${esc(r.id)}">Review</button>
+    </div>`).join('')}</div></div>` : '';
+
   const noTenants = d.occupied === 0 && !d.pending.length;
 
   headerExtra = `<a class="btn small" href="#/security">◉ ${GUARD}’s view</a>`;
@@ -304,6 +316,7 @@ async function viewHome() {
     'Dashboard',
     `Challaghatta Home · ${fmtDate(d.today)}`,
     `${banners.map((b) => `<div class="banner">${b}</div>`).join('')}
+    ${reviewQueue}
     ${q && q.toSend ? `<a class="sendbar" href="#/send"><span>📤 <b>Send rent links</b> · ${plural(q.toSend, 'tenant')} to send for ${esc(q.forMonth)}</span><span class="go">Start →</span></a>` : ''}
     ${noTenants ? `<div class="hero"><div><b>Add your first tenant</b><span>Open a unit, add who lives there, their rent and deposit. The dashboard fills in from there.</span></div><a class="btn primary" href="#/units">Go to units</a></div>` : ''}
     <div class="kpis">
@@ -331,6 +344,51 @@ async function viewHome() {
     </div>`,
     'home'
   );
+  $app.querySelectorAll('[data-review]').forEach((button) => button.addEventListener('click', () => {
+    const item = reviews.find((r) => r.id === button.dataset.review);
+    if (item) paymentReviewSheet(item, viewHome);
+  }));
+}
+
+async function paymentReviewSheet(item, done) {
+  const { units, former } = await api('/api/units');
+  const tenants = [
+    ...units.filter((u) => u.tenancy).map((u) => [u.tenancy.id, u.code + ' · ' + u.tenancy.contact_name]),
+    ...former.map((t) => [t.id, t.unit_code + ' · ' + t.contact_name + ' (moved out)']),
+  ];
+  const opts = tenants.map(([id, label]) => '<option value="' + esc(id) + '"' + (item.tenancy_id === id ? ' selected' : '') + '>' + esc(label) + '</option>').join('');
+  const flags = (item.risk_flags || []).map((f) => '<li>' + esc(f) + '</li>').join('');
+  const sheet = openSheet(`<h2>Review UPI screenshot</h2>
+    <div class="banner">First verify the credit in your bank statement. This screenshot is not proof of receipt.</div>
+    ${item.image_url ? '<p><a class="btn small" href="' + esc(item.image_url) + '" target="_blank" rel="noopener">Open saved screenshot</a></p>' : '<p class="note">Screenshot was not saved to Google Drive.</p>'}
+    <div class="card"><p><b>Amount:</b> ${item.amount ? inr(item.amount) : 'Not read'}</p>
+    <p><b>Transaction date/time:</b> ${esc(item.paid_on || 'Not read')} · ${esc(item.paid_at || 'Time not read')}</p>
+    <p><b>UTR:</b> ${esc(item.utr || 'Not read')}</p>
+    <p><b>Payer → recipient:</b> ${esc(item.payer || 'Unknown')} → ${esc(item.payee || 'Missing')}</p>
+    <p><b>Bank/app:</b> ${esc(item.bank_app || 'Unknown')}</p></div>
+    ${flags ? '<div class="banner"><b>Review flags</b><ul>' + flags + '</ul>' + (item.risk_note ? '<p>' + esc(item.risk_note) + '</p>' : '') + '</div>' : '<p class="note">No image flags were returned. Bank verification is still required.</p>'}
+    <form><label class="f">Tenant <select name="tenancy_id" required><option value="">Choose tenant…</option>${opts}</select></label>
+    <div class="two"><label class="f">Amount received (₹)<input name="amount" inputmode="numeric" required value="${esc(item.amount || '')}"></label>
+    <label class="f">Date credited<input name="paid_on" type="date" max="${todayIST()}" required value="${esc(item.paid_on && item.paid_on <= todayIST() ? item.paid_on : todayIST())}"></label></div>
+    <label class="f">UTR / reference<input name="utr" maxlength="80" value="${esc(item.utr || '')}"></label>
+    <div class="actions"><button type="button" class="btn" data-close>Cancel</button><button type="submit" class="btn primary">Confirm received</button></div></form>
+    <button type="button" class="btn danger block" data-not-received style="margin-top:.6rem">Mark as not received</button>`,
+    async (v) => {
+      await api('/api/payment-reviews/' + encodeURIComponent(item.id) + '/confirm', { method: 'POST', body: { ...v, amount: String(v.amount).replace(/[,₹\s]/g, '') } });
+      closeSheet();
+      toast('Payment confirmed and added to the ledger');
+      done();
+    }
+  );
+  sheet.querySelector('[data-not-received]')?.addEventListener('click', async () => {
+    if (!confirm('Mark this screenshot as not received? No payment will be added.')) return;
+    try {
+      await api('/api/payment-reviews/' + encodeURIComponent(item.id) + '/dismiss', { method: 'POST', body: {} });
+      closeSheet();
+      toast('Marked as not received');
+      done();
+    } catch (e) { toast(e.message); }
+  });
 }
 
 // ---------- Ask about your rent ----------
@@ -1062,7 +1120,7 @@ async function paymentSheet(tenancyId, amount, done, prefill = null) {
   });
 }
 
-/** Reads a UPI screenshot; records it straight away if everything checks out, else opens the form pre-filled. */
+/** Queues every UPI screenshot for owner review; screenshots never post payments automatically. */
 async function fromScreenshot(file, tenancyId, done) {
   showBusy('Reading the payment screenshot…', 'Please wait.');
   let d;
@@ -1082,11 +1140,11 @@ async function fromScreenshot(file, tenancyId, done) {
   }
   hideBusy();
   closeSheet();
-  if (d.recorded) {
-    toast(`${inr(d.read.amount)} from ${d.name} (${d.unit}) recorded · ${fmtDate(d.read.date)} · UTR ${d.read.utr}`, 6000);
+  if (d.queued) {
+    toast('Screenshot saved for review. Check your bank statement before confirming it.', 7000);
     done();
   } else {
-    paymentSheet(d.tenancyId || tenancyId, null, done, d);
+    toast('Screenshot could not be queued. Please try again.', 6000);
   }
 }
 

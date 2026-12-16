@@ -611,14 +611,72 @@ export async function recordPayment(db: D1Database, body: any, by: string, today
   if (paid_on > today) throw new ValidationError('Payment date can’t be in the future');
   const method = str(body?.method, 20);
   if (!(METHODS as readonly string[]).includes(method)) throw new ValidationError('Choose how it was paid');
+  const reference = str(body?.reference, 80).replace(/\s+/g, '').toUpperCase() || null;
+  if (method === 'upi') {
+    if (!reference) throw new ValidationError('A UPI UTR / reference number is required');
+    if (!/^[A-Z0-9]{8,35}$/.test(reference) || !/\d{6}/.test(reference)) throw new ValidationError('Enter a valid UPI UTR / reference number');
+    const duplicate = await db.prepare("SELECT t.unit_code, p.paid_on FROM payments p JOIN tenancies t ON t.id = p.tenancy_id WHERE upper(replace(p.reference, ' ', '')) = ? LIMIT 1").bind(reference).first<{ unit_code: string; paid_on: string }>();
+    if (duplicate) throw new ValidationError('This UTR is already recorded for ' + duplicate.unit_code + ' on ' + duplicate.paid_on);
+  }
   const id = newId();
   await db
     .prepare('INSERT INTO payments (id, tenancy_id, amount, paid_on, method, reference, note, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
-    .bind(id, t.id, amount, paid_on, method, str(body?.reference, 80) || null, str(body?.note, 300) || null, by)
+    .bind(id, t.id, amount, paid_on, method, reference, str(body?.note, 300) || null, by)
     .run();
   return id;
 }
 
+/** A screenshot is evidence to review, never an automatic payment. */
+export async function savePaymentReview(db: D1Database, review: {
+  id: string; tenancyId: string | null; driveFileId: string | null; fileName: string;
+  amount: number | null; paidOn: string | null; paidAt: string | null; utr: string | null;
+  payer: string | null; payee: string | null; bankApp: string | null; riskFlags: string[];
+  riskNote: string | null; uploadedBy: string;
+}) {
+  await db.prepare("INSERT INTO payment_screenshot_reviews (id, tenancy_id, drive_file_id, file_name, amount, paid_on, paid_at, utr, payer, payee, bank_app, risk_flags, risk_note, uploaded_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+    .bind(review.id, review.tenancyId, review.driveFileId, review.fileName, review.amount, review.paidOn, review.paidAt,
+      review.utr, review.payer, review.payee, review.bankApp, JSON.stringify(review.riskFlags), review.riskNote, review.uploadedBy).run();
+}
+
+export async function listPaymentReviews(db: D1Database) {
+  const rows = await db.prepare("SELECT r.*, t.unit_code, t.contact_name FROM payment_screenshot_reviews r LEFT JOIN tenancies t ON t.id = r.tenancy_id WHERE r.status = 'pending' ORDER BY r.created_at DESC LIMIT 100").all<any>();
+  return rows.results.map((r) => ({
+    ...r,
+    risk_flags: (() => { try { return JSON.parse(r.risk_flags || '[]'); } catch { return []; } })(),
+    image_url: r.drive_file_id ? 'https://drive.google.com/file/d/' + encodeURIComponent(r.drive_file_id) + '/view' : null,
+  }));
+}
+
+/** Confirms a reviewed screenshot exactly once after the owner checks the bank statement. */
+export async function confirmPaymentReview(db: D1Database, id: string, body: any, by: string, today: string) {
+  const review = await db.prepare("SELECT * FROM payment_screenshot_reviews WHERE id = ? AND status = 'pending'").bind(id).first<any>();
+  if (!review) throw new NotFoundError('This screenshot is no longer waiting for review');
+  const tenancyId = str(body?.tenancy_id, 60) || review.tenancy_id;
+  const t = await getTenancy(db, tenancyId);
+  const amount = rupees(body?.amount ?? review.amount, 'Amount', { min: 1 });
+  const paid_on = date(body?.paid_on ?? review.paid_on, 'Payment date');
+  if (paid_on > today) throw new ValidationError('Payment date can’t be in the future');
+  const reference = str(body?.utr ?? review.utr, 80).replace(/\s+/g, '').toUpperCase() || null;
+  if (!reference) throw new ValidationError('A UPI UTR / reference number is required');
+  if (!/^[A-Z0-9]{8,35}$/.test(reference) || !/\d{6}/.test(reference)) throw new ValidationError('Enter a valid UPI UTR / reference number');
+  const paymentId = newId();
+  const now = nowIso();
+  const insert = await db.prepare("INSERT INTO payments (id, tenancy_id, amount, paid_on, method, reference, note, created_by) SELECT ?, ?, ?, ?, 'upi', ?, 'Confirmed against bank statement', ? WHERE EXISTS (SELECT 1 FROM payment_screenshot_reviews WHERE id = ? AND status = 'pending') AND NOT EXISTS (SELECT 1 FROM payments WHERE ? IS NOT NULL AND upper(replace(reference, ' ', '')) = ?) AND NOT EXISTS (SELECT 1 FROM payment_screenshot_reviews WHERE id <> ? AND status = 'pending' AND upper(replace(utr, ' ', '')) = ?)")
+    .bind(paymentId, t.id, amount, paid_on, reference, by, id, reference, reference, id, reference).run();
+  if (Number((insert.meta as any)?.changes || 0) !== 1) throw new ValidationError('This UTR is already recorded, or the screenshot was already reviewed');
+  const update = await db.prepare("UPDATE payment_screenshot_reviews SET status = 'received', tenancy_id = ?, payment_id = ?, reviewed_at = ? WHERE id = ? AND status = 'pending'")
+    .bind(t.id, paymentId, now, id).run();
+  if (Number((update.meta as any)?.changes || 0) !== 1) {
+    await db.prepare('DELETE FROM payments WHERE id = ?').bind(paymentId).run();
+    throw new ValidationError('This screenshot was already reviewed');
+  }
+  return { paymentId, unit: t.unit_code, name: t.contact_name, amount, paid_on };
+}
+
+export async function dismissPaymentReview(db: D1Database, id: string) {
+  const r = await db.prepare("UPDATE payment_screenshot_reviews SET status = 'not_received', reviewed_at = ? WHERE id = ? AND status = 'pending'").bind(nowIso(), id).run();
+  if (!Number((r.meta as any)?.changes || 0)) throw new NotFoundError('This screenshot is no longer waiting for review');
+}
 /** Records a Razorpay payment once (the payment id is unique). Returns true if it was new. */
 export async function recordRazorpayPayment(
   db: D1Database,
@@ -658,7 +716,7 @@ export async function deleteTestPayments(db: D1Database) {
 // ---------- export ----------
 
 export async function exportAll(db: D1Database) {
-  const tables = ['units', 'tenancies', 'people', 'payments', 'payment_links'];
+  const tables = ['units', 'tenancies', 'people', 'payments', 'payment_links', 'payment_screenshot_reviews'];
   const results = await db.batch(tables.map((t) => db.prepare(`SELECT * FROM ${t}`)));
   return {
     app: 'challaghatta-rent',
