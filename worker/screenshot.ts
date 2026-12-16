@@ -22,9 +22,9 @@ export interface ReadPayment {
   riskNote: string | null;
 }
 
-const PROMPT = \`Read this UPI / bank payment screenshot from India. Reply ONLY as JSON:
+const PROMPT = `Read this UPI / bank payment screenshot from India. Reply ONLY as JSON:
 {"status":"success|failed|pending","amount":1234,"date":"YYYY-MM-DD","time":"HH:MM","utr":"reference","payer":"payer name","payee":"recipient name or UPI ID","bank_app":"bank or UPI app name","risk_flags":["visible signs of editing, inconsistent branding, mismatched fonts/alignment, unusual overlays, conflicting details"],"risk_note":"brief visible observations, or null"}
-Use null for fields not visible and [] if no visible alteration indicators. Do not guess. A screenshot cannot prove that money reached the recipient; describe only visible evidence. Do not infer fraud from image quality alone.\`;
+Use null for fields not visible and [] if no visible alteration indicators. Do not guess. A screenshot cannot prove that money reached the recipient; describe only visible evidence. Do not infer fraud from image quality alone.`;
 
 const MONTHS: Record<string, number> = { jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12 };
 const pad = (n: number) => String(n).padStart(2, '0');
@@ -42,7 +42,7 @@ export function cleanDate(raw: unknown, today: string): string | null {
   if (y < 100) y += 2000;
   const dt = new Date(Date.UTC(y, m - 1, d));
   if (dt.getUTCFullYear() !== y || dt.getUTCMonth() !== m - 1 || dt.getUTCDate() !== d) return null;
-  return \`\${y}-\${pad(m)}-\${pad(d)}\`;
+  return `${y}-${pad(m)}-${pad(d)}`;
 }
 
 export function cleanAmount(raw: unknown): number | null {
@@ -65,7 +65,7 @@ export function cleanTime(raw: unknown): string | null {
     if (h < 1 || h > 12) return null;
     h = h % 12 + (m[3].toLowerCase() === 'pm' ? 12 : 0);
   }
-  return \`\${pad(h)}:\${pad(min)}\`;
+  return `${pad(h)}:${pad(min)}`;
 }
 
 export function readFromReply(reply: any, today: string): ReadPayment | null {
@@ -98,7 +98,7 @@ export function readFromReply(reply: any, today: string): ReadPayment | null {
 
 async function readScreenshot(env: Env, imageBase64: string, today: string): Promise<ReadPayment | null> {
   if (!env.AI) return null;
-  const image = imageBase64.startsWith('data:') ? imageBase64 : \`data:image/jpeg;base64,\${imageBase64}\`;
+  const image = imageBase64.startsWith('data:') ? imageBase64 : `data:image/jpeg;base64,${imageBase64}`;
   try {
     const reply = await env.AI.run(PRIMARY, {
       messages: [{ role: 'user', content: [{ type: 'text', text: PROMPT }, { type: 'image_url', image_url: { url: image } }] }],
@@ -149,7 +149,7 @@ export async function handleScreenshot(request: Request, env: Env, email: string
 
   let fileId: string | null = null;
   const type = blob.type && blob.type.startsWith('image/') ? blob.type : 'image/jpeg';
-  const fileName = \`\${tenant ? tenant.unit_code + ' - ' : ''}\${read?.date || today} - INR-\${read?.amount ?? 'unknown'}\${read?.utr ? ' - ' + read.utr : ''}.\${type === 'image/png' ? 'png' : 'jpg'}\`;
+  const fileName = `${tenant ? tenant.unit_code + ' - ' : ''}${read?.date || today} - INR-${read?.amount ?? 'unknown'}${read?.utr ? ' - ' + read.utr : ''}.${type === 'image/png' ? 'png' : 'jpg'}`;
   try {
     const token = await accessToken(env);
     const root = await ensureFolder(token, ROOT);
