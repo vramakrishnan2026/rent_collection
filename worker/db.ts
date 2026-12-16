@@ -714,7 +714,7 @@ export async function deleteTestPayments(db: D1Database) {
 // ---------- export ----------
 
 export async function exportAll(db: D1Database) {
-  const tables = ['units', 'tenancies', 'people', 'payments', 'payment_links'];
+  const tables = ['units', 'tenancies', 'people', 'payments', 'payment_links', 'payment_screenshot_reviews'];
   const results = await db.batch(tables.map((t) => db.prepare(`SELECT * FROM ${t}`)));
   return {
     app: 'challaghatta-rent',
