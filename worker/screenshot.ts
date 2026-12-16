@@ -170,7 +170,7 @@ export async function handleScreenshot(request: Request, env: Env, email: string
     if (!read.time) flags.push('Transaction time could not be read');
     if (!read.utr) flags.push('UTR could not be read or failed format validation');
     else {
-      const dup = await env.DB.prepare('SELECT 1 FROM payments WHERE upper(replace(reference, " ", "")) = ? LIMIT 1').bind(read.utr).first();
+      const dup = await env.DB.prepare('SELECT 1 FROM payments WHERE upper(replace(reference, ' ', '')) = ? LIMIT 1').bind(read.utr).first();
       const pendingDup = await env.DB.prepare("SELECT 1 FROM payment_screenshot_reviews WHERE upper(replace(utr, ' ', '')) = ? LIMIT 1").bind(read.utr).first();
       if (dup || pendingDup) flags.push('UTR matches an existing payment or pending screenshot review');
     }
