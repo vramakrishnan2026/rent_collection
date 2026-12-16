@@ -661,8 +661,8 @@ export async function confirmPaymentReview(db: D1Database, id: string, body: any
   if (!/^[A-Z0-9]{8,35}$/.test(reference) || !/\d{6}/.test(reference)) throw new ValidationError('Enter a valid UPI UTR / reference number');
   const paymentId = newId();
   const now = nowIso();
-  const insert = await db.prepare("INSERT INTO payments (id, tenancy_id, amount, paid_on, method, reference, note, created_by) SELECT ?, ?, ?, ?, 'upi', ?, 'Confirmed against bank statement', ? WHERE EXISTS (SELECT 1 FROM payment_screenshot_reviews WHERE id = ? AND status = 'pending') AND NOT EXISTS (SELECT 1 FROM payments WHERE ? IS NOT NULL AND upper(replace(reference, ' ', '')) = ?)")
-    .bind(paymentId, t.id, amount, paid_on, reference, by, id, reference, reference).run();
+  const insert = await db.prepare("INSERT INTO payments (id, tenancy_id, amount, paid_on, method, reference, note, created_by) SELECT ?, ?, ?, ?, 'upi', ?, 'Confirmed against bank statement', ? WHERE EXISTS (SELECT 1 FROM payment_screenshot_reviews WHERE id = ? AND status = 'pending') AND NOT EXISTS (SELECT 1 FROM payments WHERE ? IS NOT NULL AND upper(replace(reference, ' ', '')) = ?) AND NOT EXISTS (SELECT 1 FROM payment_screenshot_reviews WHERE id <> ? AND status = 'pending' AND upper(replace(utr, ' ', '')) = ?)")
+    .bind(paymentId, t.id, amount, paid_on, reference, by, id, reference, reference, id, reference).run();
   if (Number((insert.meta as any)?.changes || 0) !== 1) throw new ValidationError('This UTR is already recorded, or the screenshot was already reviewed');
   const update = await db.prepare("UPDATE payment_screenshot_reviews SET status = 'received', tenancy_id = ?, payment_id = ?, reviewed_at = ? WHERE id = ? AND status = 'pending'")
     .bind(t.id, paymentId, now, id).run();
