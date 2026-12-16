@@ -298,16 +298,16 @@ async function viewHome() {
   else if (s.razorpay.mode === 'test') banners.push('Razorpay is in <b>test mode</b>: links take test payments only.' + (d.collected.testTotal ? ` ${inr(d.collected.testTotal)} of test payments are counted (clear them in Settings).` : ''));
   if (d.idsWaiting?.length) banners.push(`📷 New ID photos to attach: ${d.idsWaiting.map((w) => `<a href="#/unit/${esc(w.unit)}"><b>${esc(w.unit)}</b>${w.n > 1 ? ` (${w.n})` : ''}</a>`).join(', ')}`);
 
-  const reviewQueue = reviews.length ? \`<div class="card" style="margin-bottom:1rem">
-    <div class="card-h"><h2>UPI screenshots to review</h2><span class="chip pending">\${reviews.length} waiting</span></div>
+  const reviewQueue = reviews.length ? `<div class="card" style="margin-bottom:1rem">
+    <div class="card-h"><h2>UPI screenshots to review</h2><span class="chip pending">${reviews.length} waiting</span></div>
     <p class="note">Check your bank statement before confirming. A screenshot alone does not prove receipt.</p>
-    <div class="list">\${reviews.map((r) => \`<div class="row">
-      <div class="main"><div class="t">\${esc(r.unit_code || 'Tenant not matched')} · \${esc(r.contact_name || r.payer || 'Name not read')}</div>
-      <div class="d">\${r.amount ? inr(r.amount) : 'Amount unread'} · \${r.paid_on ? fmtDate(r.paid_on) : 'Date unread'} \${r.paid_at ? '· ' + esc(r.paid_at) : ''}</div>
-      <div class="d">UTR: \${esc(r.utr || 'not read')} · \${esc(r.bank_app || 'Bank/app unknown')}</div>
-      \${r.risk_flags?.length ? \`<div class="d" style="color:var(--red)">⚠ \${esc(r.risk_flags.slice(0,2).join(' · '))}</div>\` : '<div class="d">No visual flags; bank verification is still required.</div>'}</div>
-      <button class="btn small primary" data-review="\${esc(r.id)}">Review</button>
-    </div>\`).join('')}</div></div>\` : '';
+    <div class="list">${reviews.map((r) => `<div class="row">
+      <div class="main"><div class="t">${esc(r.unit_code || 'Tenant not matched')} · ${esc(r.contact_name || r.payer || 'Name not read')}</div>
+      <div class="d">${r.amount ? inr(r.amount) : 'Amount unread'} · ${r.paid_on ? fmtDate(r.paid_on) : 'Date unread'} ${r.paid_at ? '· ' + esc(r.paid_at) : ''}</div>
+      <div class="d">UTR: ${esc(r.utr || 'not read')} · ${esc(r.bank_app || 'Bank/app unknown')}</div>
+      ${r.risk_flags?.length ? `<div class="d" style="color:var(--red)">⚠ ${esc(r.risk_flags.slice(0,2).join(' · '))}</div>` : '<div class="d">No visual flags; bank verification is still required.</div>'}</div>
+      <button class="btn small primary" data-review="${esc(r.id)}">Review</button>
+    </div>`).join('')}</div></div>` : '';
 
   const noTenants = d.occupied === 0 && !d.pending.length;
 
@@ -358,21 +358,21 @@ async function paymentReviewSheet(item, done) {
   ];
   const opts = tenants.map(([id, label]) => '<option value="' + esc(id) + '"' + (item.tenancy_id === id ? ' selected' : '') + '>' + esc(label) + '</option>').join('');
   const flags = (item.risk_flags || []).map((f) => '<li>' + esc(f) + '</li>').join('');
-  const sheet = openSheet(\`<h2>Review UPI screenshot</h2>
+  const sheet = openSheet(`<h2>Review UPI screenshot</h2>
     <div class="banner">First verify the credit in your bank statement. This screenshot is not proof of receipt.</div>
-    \${item.image_url ? '<p><a class="btn small" href="' + esc(item.image_url) + '" target="_blank" rel="noopener">Open saved screenshot</a></p>' : '<p class="note">Screenshot was not saved to Google Drive.</p>'}
-    <div class="card"><p><b>Amount:</b> \${item.amount ? inr(item.amount) : 'Not read'}</p>
-    <p><b>Transaction date/time:</b> \${esc(item.paid_on || 'Not read')} · \${esc(item.paid_at || 'Time not read')}</p>
-    <p><b>UTR:</b> \${esc(item.utr || 'Not read')}</p>
-    <p><b>Payer → recipient:</b> \${esc(item.payer || 'Unknown')} → \${esc(item.payee || 'Missing')}</p>
-    <p><b>Bank/app:</b> \${esc(item.bank_app || 'Unknown')}</p></div>
-    \${flags ? '<div class="banner"><b>Review flags</b><ul>' + flags + '</ul>' + (item.risk_note ? '<p>' + esc(item.risk_note) + '</p>' : '') + '</div>' : '<p class="note">No image flags were returned. Bank verification is still required.</p>'}
-    <form><label class="f">Tenant <select name="tenancy_id" required><option value="">Choose tenant…</option>\${opts}</select></label>
-    <div class="two"><label class="f">Amount received (₹)<input name="amount" inputmode="numeric" required value="\${esc(item.amount || '')}"></label>
-    <label class="f">Date credited<input name="paid_on" type="date" max="\${todayIST()}" required value="\${esc(item.paid_on && item.paid_on <= todayIST() ? item.paid_on : todayIST())}"></label></div>
-    <label class="f">UTR / reference<input name="utr" maxlength="80" value="\${esc(item.utr || '')}"></label>
+    ${item.image_url ? '<p><a class="btn small" href="' + esc(item.image_url) + '" target="_blank" rel="noopener">Open saved screenshot</a></p>' : '<p class="note">Screenshot was not saved to Google Drive.</p>'}
+    <div class="card"><p><b>Amount:</b> ${item.amount ? inr(item.amount) : 'Not read'}</p>
+    <p><b>Transaction date/time:</b> ${esc(item.paid_on || 'Not read')} · ${esc(item.paid_at || 'Time not read')}</p>
+    <p><b>UTR:</b> ${esc(item.utr || 'Not read')}</p>
+    <p><b>Payer → recipient:</b> ${esc(item.payer || 'Unknown')} → ${esc(item.payee || 'Missing')}</p>
+    <p><b>Bank/app:</b> ${esc(item.bank_app || 'Unknown')}</p></div>
+    ${flags ? '<div class="banner"><b>Review flags</b><ul>' + flags + '</ul>' + (item.risk_note ? '<p>' + esc(item.risk_note) + '</p>' : '') + '</div>' : '<p class="note">No image flags were returned. Bank verification is still required.</p>'}
+    <form><label class="f">Tenant <select name="tenancy_id" required><option value="">Choose tenant…</option>${opts}</select></label>
+    <div class="two"><label class="f">Amount received (₹)<input name="amount" inputmode="numeric" required value="${esc(item.amount || '')}"></label>
+    <label class="f">Date credited<input name="paid_on" type="date" max="${todayIST()}" required value="${esc(item.paid_on && item.paid_on <= todayIST() ? item.paid_on : todayIST())}"></label></div>
+    <label class="f">UTR / reference<input name="utr" maxlength="80" value="${esc(item.utr || '')}"></label>
     <div class="actions"><button type="button" class="btn" data-close>Cancel</button><button type="submit" class="btn primary">Confirm received</button></div></form>
-    <button type="button" class="btn danger block" data-not-received style="margin-top:.6rem">Mark as not received</button>\`,
+    <button type="button" class="btn danger block" data-not-received style="margin-top:.6rem">Mark as not received</button>`,
     async (v) => {
       await api('/api/payment-reviews/' + encodeURIComponent(item.id) + '/confirm', { method: 'POST', body: { ...v, amount: String(v.amount).replace(/[,₹\s]/g, '') } });
       closeSheet();
