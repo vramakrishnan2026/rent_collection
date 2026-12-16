@@ -197,6 +197,10 @@ await test('a part payment clears the oldest month first', async () => {
   const { body } = await call('/api/units/G1');
   assert.equal(body.current.outstanding, 2000);
   assert.equal(body.current.pendingMonths, 1);
+  const duplicate = await call('/api/payments', { method: 'POST', body: { tenancy_id: tid, amount: 30000, paid_on: today, method: 'upi', reference: '123456789012' } });
+  assert.equal(duplicate.status, 400);
+  const malformed = await call('/api/payments', { method: 'POST', body: { tenancy_id: tid, amount: 1, paid_on: today, method: 'upi', reference: 'UTR123' } });
+  assert.equal(malformed.status, 400);
   const future = await call('/api/payments', { method: 'POST', body: { tenancy_id: tid, amount: 1, paid_on: addMonths(today, 1), method: 'cash' } });
   assert.equal(future.status, 400);
 });
