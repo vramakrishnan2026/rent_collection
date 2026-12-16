@@ -171,7 +171,7 @@ export async function handleScreenshot(request: Request, env: Env, email: string
     if (!read.utr) flags.push('UTR could not be read or failed format validation');
     else {
       const dup = await env.DB.prepare('SELECT 1 FROM payments WHERE upper(replace(reference, " ", "")) = ? LIMIT 1').bind(read.utr).first();
-      const pendingDup = await env.DB.prepare("SELECT 1 FROM payment_screenshot_reviews WHERE upper(replace(utr, ' ', '')) = ? AND status = 'pending' LIMIT 1").bind(read.utr).first();
+      const pendingDup = await env.DB.prepare("SELECT 1 FROM payment_screenshot_reviews WHERE upper(replace(utr, ' ', '')) = ? LIMIT 1").bind(read.utr).first();
       if (dup || pendingDup) flags.push('UTR matches an existing payment or pending screenshot review');
     }
     if (!read.payee) flags.push('Recipient / payee is missing');
