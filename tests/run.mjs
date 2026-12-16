@@ -192,7 +192,7 @@ await test('unit page shows rent, months and people', async () => {
   assert.equal(body.current.people.length, 2);
 });
 await test('a part payment clears the oldest month first', async () => {
-  const r = await call('/api/payments', { method: 'POST', body: { tenancy_id: tid, amount: 30000, paid_on: today, method: 'upi', reference: 'UTR123' } });
+  const r = await call('/api/payments', { method: 'POST', body: { tenancy_id: tid, amount: 30000, paid_on: today, method: 'upi', reference: '123456789012' } });
   assert.equal(r.status, 201);
   const { body } = await call('/api/units/G1');
   assert.equal(body.current.outstanding, 2000);
